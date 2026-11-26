@@ -39,7 +39,7 @@ psutil>=6.0.0                   # CPU, RAM, disk, network stats
 # ── Web / HTTP ────────────────────────────────────────────────
 requests>=2.32.0                # HTTP requests
 beautifulsoup4>=4.12.0          # HTML parsing / web scraping
-ddgs>=9.16.0                    # Web + news search (modern DuckDuckGo engine)
+ddgs>=9.16.1                    # Web + news search (modern DuckDuckGo engine)
 pypdf>=5.0.0                    # PDF document text extraction
 python-docx>=1.0.0              # Word document text extraction
 

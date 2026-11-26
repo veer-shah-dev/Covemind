@@ -73,10 +73,28 @@ def web_search(query: str, max_results: int = 5) -> str:
 
     log.info(f"Web search: {query}")
     try:
-        results = list(DDGS().text(query, max_results=min(max_results, 10)))
+        # Search engines frequently block or change their pages, so try several backends,
+        # then the news index, before giving up.
+        results = []
+        n = min(max_results, 10)
+        for backend in ("auto", "duckduckgo", "bing", "brave", "mojeek", "yahoo"):
+            try:
+                results = list(DDGS().text(query, max_results=n, backend=backend))
+            except Exception as be_err:
+                log.debug(f"Web search backend {backend} failed: {be_err}")
+                results = []
+            if results:
+                break
+        if not results:
+            try:
+                results = [{"title": r.get("title"), "href": r.get("url"), "body": r.get("body")}
+                           for r in DDGS().news(query, max_results=n)]
+            except Exception:
+                results = []
 
         if not results:
-            return f"No results found for: '{query}'"
+            return (f"Web search is unavailable right now (no search engine returned results for '{query}'). "
+                    "Tell the user you could not search the web; do not answer from memory as if it were current.")
 
         lines = [f"Web Search Results for: '{query}'\n{'─'*50}"]
         for i, r in enumerate(results, 1):

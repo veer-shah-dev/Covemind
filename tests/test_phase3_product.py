@@ -188,6 +188,8 @@ def test_electron_window_is_sandboxed_and_isolated():
     main = (DESKTOP / "electron" / "main.js").read_text(encoding="utf-8")
     assert "sandbox: true" in main and "contextIsolation: true" in main and "nodeIntegration: false" in main
     assert "requestSingleInstanceLock" in main and "new Tray(" in main
+    # sandbox crash on some PCs -> remembered compatibility mode + one relaunch (never a dead app)
+    assert "relaunchInCompatMode" in main and "render-process-gone" in main and "child-process-gone" in main
     assert "fromOwnWindow(event) ? LOCAL_TOKEN : null" in main
     assert "'/T', '/F'" in main and "/IM" not in main, "only our own backend tree is stopped"
     pkg = json.loads((DESKTOP / "package.json").read_text(encoding="utf-8"))

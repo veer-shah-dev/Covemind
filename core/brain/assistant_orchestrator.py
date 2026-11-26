@@ -909,9 +909,17 @@ JSON:"""
             ]
 
         # Delete file
-        if "delete" in req_lower and any(w in req_lower for w in (".txt", ".md", "file", "notes")):
-            m = re.search(r"delete\s+([\w\.\-]+)", req_lower)
-            filename = m.group(1) if m else "test_notes.txt"
+        if "delete" in req_lower and (any(w in req_lower for w in (".txt", ".md", "file", "notes"))
+                                      or re.search(r"\.[a-z0-9]{2,5}\b", req_lower)) and "memory" not in req_lower:
+            # Prefer a quoted name or a real path / name with an extension anywhere in the request;
+            # never treat filler words ("the", "file") as the filename.
+            m = (re.search(r"[\"']([^\"']+\.\w{1,5})[\"']", user_request)
+                 or re.search(r"([A-Za-z]:[\\/][^\s\"']+|[~.]?[\w\-./\\]*[\w\-]+\.\w{1,5})", user_request))
+            if m:
+                filename = m.group(1).rstrip(".,!?")
+            else:
+                m2 = re.search(r"delete\s+(?:the\s+)?(?:file\s+)?(?:named\s+|called\s+)?([\w\-]+)", req_lower)
+                filename = m2.group(1) if m2 and m2.group(1) not in ("the", "file", "a", "my") else "test_notes.txt"
             return [
                 TaskStep(
                     step_id="step_1",
@@ -950,17 +958,18 @@ JSON:"""
             ]
 
         # Weather
-        if "weather" in req_lower:
+        if "weather" in req_lower and not re.match(r"^\s*(?:explain|why|what causes|tell me about how|describe)\b", req_lower):
             city_match = re.search(r"weather\s+(?:in|for|at|of)\s+([a-zA-Z\s]+?)(?:\?|$|\.|\s+today|\s+tomorrow)", user_request, re.IGNORECASE)
             city = city_match.group(1).strip() if city_match else None
-            query_str = f"weather forecast in {city}" if city else "current weather forecast"
+            # Dedicated weather service (wttr.in): reliable, no API key, no search scraping.
+            # An empty location uses the user's saved city or their IP location.
             return [
                 TaskStep(
                     step_id="step_1",
-                    description=f"Search weather forecast{' for ' + city if city else ''}",
+                    description=f"Get the weather{' for ' + city if city else ''}",
                     capability="web",
-                    tool_name="web_search",
-                    input_variables={"query": query_str},
+                    tool_name="get_weather",
+                    input_variables={"location": city or ""},
                     dependencies=[]
                 )
             ]
@@ -1658,7 +1667,10 @@ JSON:"""
     def _humanize_result(task: AssistantTask, step_outputs: dict) -> str:
         """Plain-language reply built from tool output (used when no language model answered)."""
         import ast
-        value = list(step_outputs.values())[-1]
+        # Use the most recent step that actually produced something (an empty summary step
+        # must not hide the search results the user asked for).
+        non_empty = [v for v in step_outputs.values() if v not in (None, "") and str(v).strip()]
+        value = non_empty[-1] if non_empty else ""
         tool = next((s.tool_name for s in reversed(getattr(task, "plan", None) or [])
                      if s.step_id in step_outputs and s.tool_name), None)
         if isinstance(value, str) and value.strip().startswith("{"):

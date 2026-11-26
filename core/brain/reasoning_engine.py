@@ -43,6 +43,14 @@ GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 OPENAI_BASE_URL = "https://api.openai.com/v1"
 
 
+def _is_reasoning_model(model: str) -> bool:
+    return "gpt-oss" in (model or "").lower()
+
+
+def _reasoning_params(model: str) -> dict:
+    return {"reasoning_effort": "low"} if _is_reasoning_model(model) else {}
+
+
 class ReasoningEngine:
     """
     Manages the Gemini LLM client, chat sessions, and all direct LLM calls.
@@ -50,6 +58,12 @@ class ReasoningEngine:
     """
 
     MAX_RETRIES  = 3
+    FALLBACK_TOOLS = {
+        "web_search", "search_news", "get_weather", "fetch_webpage", "read_and_summarize_webpage",
+        "read_file", "list_directory", "find_files", "search_in_files", "create_reminder_or_timer",
+        "list_and_manage_reminders", "manage_personal_notes_and_todos", "open_application",
+        "get_system_info", "generate_daily_briefing",
+    }
     BACKOFF_BASE = 2.0
 
     def __init__(
@@ -364,7 +378,12 @@ class ReasoningEngine:
 
     def _execute_fallback_with_tools(self, client, model_name: str, messages: list, session_key: str = "default:default") -> str:
         import json
-        openai_tools = [self._callable_to_openai_schema(f) for f in self._tools] if self._tools else None
+        # Fallback providers get a compact tool set: free tiers have small per-minute token
+        # allowances and every tool description costs tokens on every request.
+        tools = self._tools or []
+        if len(tools) > len(self.FALLBACK_TOOLS):
+            tools = [f for f in tools if getattr(f, "__name__", "") in self.FALLBACK_TOOLS]
+        openai_tools = [self._callable_to_openai_schema(f) for f in tools] if tools else None
         
         # Phase 3: Adaptive Resource Budgeting based on PowerProfile
         max_iter = 15
@@ -377,7 +396,9 @@ class ReasoningEngine:
             default_tokens = 200
 
         for _ in range(max_iter): # Adaptive max iterations
-            kwargs = {"model": model_name, "messages": messages, "temperature": 0.4, "max_tokens": default_tokens}
+            kwargs = {"model": model_name, "messages": messages, "temperature": 0.4,
+                      "max_tokens": max(default_tokens, 1500) if _is_reasoning_model(model_name) else default_tokens,
+                      **_reasoning_params(model_name)}
             if openai_tools:
                 kwargs["tools"] = openai_tools
                 
@@ -391,7 +412,7 @@ class ReasoningEngine:
                 if (is_tool_err or is_rate_limit) and ("tools" in kwargs or kwargs.get("max_tokens", 800) > 400):
                     log.warning(f"Groq API issue ({error_str[:60]}). Retrying with trimmed parameters...")
                     kwargs.pop("tools", None)
-                    kwargs["max_tokens"] = 400
+                    kwargs["max_tokens"] = 1000 if _is_reasoning_model(model_name) else 400
                     time.sleep(2)
                     try:
                         res = client.chat.completions.create(**kwargs)
@@ -568,6 +589,14 @@ class ReasoningEngine:
                 try:
                     result = self._execute_fallback_with_tools(client, model, messages, session_key=key)
                 except Exception as first_err:
+                    wait = getattr(first_err, "retry_after", None) or getattr(getattr(first_err, "__cause__", None), "retry_after", None)
+                    if classify_provider_error(first_err) == RATE_LIMIT and wait and wait <= 15:
+                        # Free tiers have per-minute token limits; a short wait beats failing.
+                        log.info(f"{provider} asked us to wait {wait:.0f}s (rate limit); retrying once.")
+                        time.sleep(wait)
+                        result = self._execute_fallback_with_tools(client, model, messages, session_key=key)
+                        breaker.record_success()
+                        return result
                     if classify_provider_error(first_err) != MODEL_NOT_FOUND:
                         raise
                     new_model = self._recover_model(provider)
@@ -597,10 +626,18 @@ class ReasoningEngine:
                 if self._record_provider_failure("gemini", e) in (RATE_LIMIT, "auth"):
                     had_auth_or_quota_error = True
 
-        if had_auth_or_quota_error:
-            return ("⚠️ AI Provider Limit or Invalid API Key: Primary LLM rejected the request "
-                    "(check your GEMINI_API_KEY in Setup Wizard / .env or wait for rate limit reset).")
-
+        # Tell the user what actually went wrong (a rejected key needs their action; a busy or
+        # rate-limited provider does not).
+        kinds = {b.last_failure_kind for b in self._breakers.values() if b.last_failure_kind}
+        if "auth" in kinds or "TestMockKey" in str(self._api_key or ""):
+            return ("⚠️ Your AI provider rejected the API key. Open Settings → AI providers, press Test, "
+                    "and paste a new key if needed.")
+        if had_auth_or_quota_error or RATE_LIMIT in kinds:
+            return ("⚠️ The AI services are busy or over their free usage limit right now. "
+                    "Please try again in a minute (or add a second provider in Settings).")
+        if not (self._client or self.groq_key or self.openai_key or self.ollama_host):
+            return ("⚠️ No AI provider is set up yet. Open Settings → AI providers (or the Setup wizard) "
+                    "and add a key, or install Ollama for offline use.")
         return ("Sir, every AI provider is unavailable right now (Gemini, the cloud fallbacks and "
                 "local Ollama). I will retry them automatically in a moment.")
 
@@ -680,12 +717,13 @@ class ReasoningEngine:
                 groq_model = self.groq_model or DEFAULT_GROQ_MODEL
                 client = OpenAICompatibleClient(api_key=self.groq_key, base_url=GROQ_BASE_URL,
                                                 provider="groq", timeout=min(self.request_timeout, 15.0))
-                token_budget = 1000
+                token_budget = 1500 if _is_reasoning_model(groq_model) else 1000
                 if self._power_profile == "POWER_SAVER":
                     token_budget = 400
                 elif self._power_profile == "CRITICAL_SAVER":
                     token_budget = 200
-                res = client.chat.completions.create(model=groq_model, messages=messages, temperature=0.2, max_tokens=token_budget)
+                res = client.chat.completions.create(model=groq_model, messages=messages, temperature=0.2,
+                                                     max_tokens=token_budget, **_reasoning_params(groq_model))
                 self._breakers["groq"].record_success()
                 if res and res.choices and res.choices[0].message:
                     content = str(res.choices[0].message.content or "")

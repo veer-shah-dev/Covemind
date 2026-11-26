@@ -91,7 +91,11 @@ class TestPhase3SentinelSuite:
             observed_profiles.append(profile)
 
         hs.register_profile_listener(listener)
-        hs.inspect_hardware()
+        # Start from a known profile so the test does not depend on this PC's real battery
+        # state (listeners only fire on a *change*; on a laptop already in power-saver mode
+        # the switch below would otherwise be a no-op).
+        hs.set_manual_override(PowerProfile.NORMAL)
+        observed_profiles.clear()
 
         # Set override to POWER_SAVER
         hs.set_manual_override(PowerProfile.POWER_SAVER)

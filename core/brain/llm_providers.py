@@ -66,9 +66,11 @@ def classify_provider_error(error: Any) -> str:
 class ProviderError(RuntimeError):
     """A provider call failed. ``kind`` is one of the classification constants above."""
 
-    def __init__(self, provider: str, status: Any, message: str, kind: Optional[str] = None):
+    def __init__(self, provider: str, status: Any, message: str, kind: Optional[str] = None,
+                 retry_after: Optional[float] = None):
         self.provider = provider
         self.status = status
+        self.retry_after = retry_after  # seconds the provider asked us to wait (HTTP Retry-After)
         self.kind = kind or classify_provider_error(f"{status} {message}")
         super().__init__(f"{provider} API error {status}: {message}")
 
@@ -203,6 +205,9 @@ class OpenAICompatibleClient:
             payload["tools"] = tools
         if max_tokens:
             payload["max_tokens"] = max_tokens
+        if kwargs.get("reasoning_effort"):
+            # Reasoning models (e.g. gpt-oss) otherwise spend the whole budget "thinking"
+            payload["reasoning_effort"] = kwargs["reasoning_effort"]
 
         url = f"{self.base_url}/chat/completions"
         try:
@@ -213,7 +218,11 @@ class OpenAICompatibleClient:
             raise ProviderError(self.provider, "connection", str(e) or type(e).__name__, kind=SERVICE) from e
 
         if response.status_code >= 400:
-            raise ProviderError(self.provider, response.status_code, response.text[:500])
+            try:
+                retry_after = float(response.headers.get("retry-after") or 0) or None
+            except ValueError:
+                retry_after = None
+            raise ProviderError(self.provider, response.status_code, response.text[:500], retry_after=retry_after)
         try:
             return _normalise_response(response.json())
         except ValueError as e:
@@ -233,9 +242,9 @@ def _setting(name: str, default):
 def default_request_timeout() -> float:
     """Per-request timeout (seconds) for every LLM call."""
     try:
-        return float(_setting("llm_timeout_seconds", 40.0))
+        return float(_setting("llm_timeout_seconds", 25.0))
     except (TypeError, ValueError):
-        return 40.0
+        return 25.0
 
 
 def default_max_output_tokens() -> int:

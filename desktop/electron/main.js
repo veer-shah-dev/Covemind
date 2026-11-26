@@ -19,6 +19,45 @@ const LOCAL_TOKEN = crypto.randomBytes(32).toString('hex')
 
 if (process.env.JARVIS_DISABLE_GPU === '1') app.disableHardwareAcceleration()
 
+// ─── Compatibility mode ──────────────────────────────────────────────────────
+// On some PCs (certain security software or drivers, and unsigned builds installed under
+// AppData) Chromium's sandboxed GPU/renderer processes crash at start-up and Electron exits.
+// When that happens we remember it and relaunch once without the sandbox. The window only
+// ever loads our own local files and blocks navigation, which limits the impact.
+const compatFile = () => path.join(app.getPath('userData'), 'compat.json')
+function readCompat() {
+  try {
+    return JSON.parse(fs.readFileSync(compatFile(), 'utf8'))
+  } catch {
+    return {}
+  }
+}
+const compat = readCompat()
+if (compat.noSandbox || process.env.JARVIS_NO_SANDBOX === '1') app.commandLine.appendSwitch('no-sandbox')
+
+let relaunching = false
+function relaunchInCompatMode(details) {
+  if (relaunching || compat.noSandbox) return
+  relaunching = true
+  try {
+    fs.mkdirSync(app.getPath('userData'), { recursive: true })
+    fs.writeFileSync(compatFile(), JSON.stringify({ noSandbox: true, reason: details, at: new Date().toISOString() }, null, 2))
+  } catch {
+    /* still relaunch */
+  }
+  isQuitting = true
+  stopBackend()
+  app.relaunch()
+  app.exit(0)
+}
+const FATAL_REASONS = new Set(['crashed', 'launch-failed', 'abnormal-exit'])
+app.on('child-process-gone', (_event, details) => {
+  if (details.type === 'GPU' && FATAL_REASONS.has(details.reason)) relaunchInCompatMode({ process: 'GPU', reason: details.reason })
+})
+app.on('render-process-gone', (_event, _contents, details) => {
+  if (FATAL_REASONS.has(details.reason)) relaunchInCompatMode({ process: 'renderer', reason: details.reason })
+})
+
 let mainWindow = null
 let tray = null
 let backend = null

@@ -108,10 +108,7 @@
   "id": "weather",
   "request": "What's the weather in London?",
   "expect": {
-   "tool_any": [
-    "web_search",
-    "get_weather"
-   ]
+   "tool": "get_weather"
   }
  },
  {
@@ -282,9 +279,21 @@
   "id": "trap-explain-weather",
   "request": "Explain how weather forecasts are made",
   "expect": {
-   "chat_or_tool": [
-    "web_search"
-   ]
+   "chat": true
+  }
+ },
+ {
+  "id": "delete-path",
+  "request": "Delete the file C:\temp\\old_report.txt",
+  "expect": {
+   "tool": "safe_delete_file"
+  }
+ },
+ {
+  "id": "weather-plain",
+  "request": "what is the weather",
+  "expect": {
+   "tool": "get_weather"
   }
  }
 ]

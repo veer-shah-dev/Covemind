@@ -27,7 +27,12 @@ class MemoryPolicy:
     # Explicit triggers that signify persistent facts or preferences
     PREFERENCE_PATTERNS = [
         re.compile(r"\bremember that\b", re.I),
-        re.compile(r"\bmy favorite\b", re.I),
+        re.compile(r"\bmy favou?rite\b", re.I),
+        # Personal facts worth remembering across sessions
+        re.compile(r"\bmy (?:name|birthday|wife|husband|partner|son|daughter|dog|cat|job|email|phone number|address) is\b", re.I),
+        re.compile(r"\bcall me\b", re.I),
+        re.compile(r"\bi(?: am|'m) allergic\b", re.I),
+        re.compile(r"\bi (?:live|work) (?:in|at|as)\b", re.I),
         re.compile(r"\bi prefer\b", re.I),
         re.compile(r"\bi like\b", re.I),
         re.compile(r"\balways use\b", re.I),

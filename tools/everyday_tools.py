@@ -401,6 +401,8 @@ def create_reminder_or_timer(title: str, trigger_in_seconds: int, message: str =
         "message": msg_body,
         "trigger_in_seconds": trigger_in_seconds,
         "trigger_at": trigger_iso,
+        # The user's own clock time (the AI should quote this, not the UTC timestamp)
+        "trigger_time_local": datetime.fromtimestamp(trigger_epoch).strftime("%I:%M %p").lstrip("0"),
         "status": "pending",
     }
 
