@@ -1,5 +1,5 @@
 """
-JARVIS — Agent Communication Bus
+Covemind — Agent Communication Bus
 Async message passing between agents with priority queuing and event broadcasting.
 """
 

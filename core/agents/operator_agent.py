@@ -1,5 +1,5 @@
 """
-JARVIS — Operator Agent
+Covemind — Operator Agent
 Specialized deterministic agent for OS, filesystem, and browser manipulations.
 No secondary LLM planning or tool choosing occurs here.
 """

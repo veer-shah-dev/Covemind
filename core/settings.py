@@ -1,5 +1,5 @@
 """
-JARVIS — User settings (non-secret configuration)
+Covemind — User settings (non-secret configuration)
 
 Stored as JSON in the data directory (core.paths.settings_file()). API keys are NOT stored
 here; they live in the OS credential vault (core.secrets_store).

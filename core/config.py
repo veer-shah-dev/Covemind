@@ -40,7 +40,7 @@ def get_model_name():
 
 
 # --- API Server / Network Exposure ---
-# JARVIS can run shell commands and read files, so the API must never be reachable
+# Covemind can run shell commands and read files, so the API must never be reachable
 # from other machines or from arbitrary websites by default.
 _DEFAULT_ALLOWED_ORIGINS = [
     "http://localhost:7799",

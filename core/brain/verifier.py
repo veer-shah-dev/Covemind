@@ -1,5 +1,5 @@
 """
-JARVIS — Deterministic Result Verifier
+Covemind — Deterministic Result Verifier
 Validates tool execution post-conditions across 4 structured verification levels.
 Never fabricates success.
 """

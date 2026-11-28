@@ -1,5 +1,5 @@
 """
-JARVIS Logging System
+Covemind Logging System
 Provides structured, rotating logs across three channels:
   - jarvis.log    : General operational events
   - audit.log     : Security-sensitive action audit trail

@@ -1,11 +1,11 @@
 """
-JARVIS — Secret storage
+Covemind — Secret storage
 
 API keys belong in the operating system's credential vault, not in a plain-text .env file.
 
 Backends (``JARVIS_SECRET_BACKEND`` overrides the automatic choice):
   * ``wincred`` — Windows Credential Manager via pywin32 (default on Windows). Each secret is a
-    generic credential named ``JARVIS/<NAME>``, protected by the user's Windows login (DPAPI).
+    generic credential named ``Covemind/<NAME>``, protected by the user's Windows login (DPAPI).
   * ``memory``  — in-process dict; used by the test suite so tests never touch the real vault.
   * ``env``     — no vault available; secrets only come from environment variables / .env.
 
@@ -20,7 +20,8 @@ from typing import Optional
 
 from core.logger import log
 
-SERVICE_PREFIX = "JARVIS"
+SERVICE_PREFIX = "Covemind"
+LEGACY_SERVICE_PREFIX = "JARVIS"  # name used before the product was renamed
 
 try:  # pragma: no cover - availability depends on the platform
     import pywintypes
@@ -47,8 +48,25 @@ def is_vault_available() -> bool:
     return backend_name() in ("wincred", "memory")
 
 
-def _target(name: str) -> str:
-    return f"{SERVICE_PREFIX}/{name}"
+def _target(name: str, prefix: str = SERVICE_PREFIX) -> str:
+    return f"{prefix}/{name}"
+
+
+def _read_wincred(target: str, name: str) -> Optional[str]:
+    try:
+        cred = win32cred.CredRead(target, win32cred.CRED_TYPE_GENERIC)
+    except pywintypes.error:
+        return None
+    except Exception as e:
+        log.warning(f"Could not read secret {name} from Credential Manager: {e}")
+        return None
+    blob = cred.get("CredentialBlob")
+    if isinstance(blob, bytes):
+        try:
+            return blob.decode("utf-16-le")
+        except UnicodeDecodeError:
+            return blob.decode("utf-8", errors="replace")
+    return str(blob) if blob else None
 
 
 def get_secret(name: str) -> Optional[str]:
@@ -56,20 +74,17 @@ def get_secret(name: str) -> Optional[str]:
     if backend == "memory":
         return _memory_backend.get(name)
     if backend == "wincred":
-        try:
-            cred = win32cred.CredRead(_target(name), win32cred.CRED_TYPE_GENERIC)
-        except pywintypes.error:
-            return None
-        except Exception as e:
-            log.warning(f"Could not read secret {name} from Credential Manager: {e}")
-            return None
-        blob = cred.get("CredentialBlob")
-        if isinstance(blob, bytes):
+        value = _read_wincred(_target(name), name)
+        if value:
+            return value
+        # Keys saved before the rename live under the old prefix: move them over once.
+        legacy = _read_wincred(_target(name, LEGACY_SERVICE_PREFIX), name)
+        if legacy and set_secret(name, legacy) == "wincred":
             try:
-                return blob.decode("utf-16-le")
-            except UnicodeDecodeError:
-                return blob.decode("utf-8", errors="replace")
-        return str(blob) if blob else None
+                win32cred.CredDelete(_target(name, LEGACY_SERVICE_PREFIX), win32cred.CRED_TYPE_GENERIC)
+            except Exception:
+                pass
+        return legacy
     return None
 
 
@@ -90,7 +105,7 @@ def set_secret(name: str, value: str) -> Optional[str]:
                 "UserName": name,
                 "CredentialBlob": value,
                 "Persist": win32cred.CRED_PERSIST_LOCAL_MACHINE,
-                "Comment": "Stored by JARVIS personal assistant",
+                "Comment": "Stored by Covemind personal assistant",
             }, 0)
             return backend
         except Exception as e:
@@ -104,11 +119,14 @@ def delete_secret(name: str) -> bool:
     if backend == "memory":
         return _memory_backend.pop(name, None) is not None
     if backend == "wincred":
-        try:
-            win32cred.CredDelete(_target(name), win32cred.CRED_TYPE_GENERIC)
-            return True
-        except Exception:
-            return False
+        deleted = False
+        for prefix in (SERVICE_PREFIX, LEGACY_SERVICE_PREFIX):
+            try:
+                win32cred.CredDelete(_target(name, prefix), win32cred.CRED_TYPE_GENERIC)
+                deleted = True
+            except Exception:
+                pass
+        return deleted
     return False
 
 

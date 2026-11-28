@@ -1,5 +1,5 @@
 """
-JARVIS Phase 3: Hardware Sentinel & Ambient Proactive Triggers Engine
+Covemind Phase 3: Hardware Sentinel & Ambient Proactive Triggers Engine
 Provides hardware power budgeting, battery telemetry, thermal/CPU load detection,
 adaptive LLM throttling, proactive folder declutter detection, smart clipboard
 intelligence, and multi-channel proactive notifications (Windows Toast, WebSocket, AgentBus).
@@ -263,7 +263,7 @@ class AmbientSentinel:
                 sug = AmbientSuggestion(
                     category="folder_clutter",
                     title=f"Declutter Suggestion: {folder.name}",
-                    message=f"Your {folder.name} folder has {count} unorganized files. Would you like JARVIS to categorize them automatically?",
+                    message=f"Your {folder.name} folder has {count} unorganized files. Would you like Covemind to categorize them automatically?",
                     suggested_action="smart_organize_folder",
                     action_params={"directory_path": str(folder), "dry_run": False}
                 )
@@ -294,7 +294,7 @@ class AmbientSentinel:
             return AmbientSuggestion(
                 category="clipboard_error",
                 title="Exception Traceback Detected",
-                message="A programming error or traceback was copied to your clipboard. Would you like JARVIS to analyze the root cause?",
+                message="A programming error or traceback was copied to your clipboard. Would you like Covemind to analyze the root cause?",
                 suggested_action="repl_execute_python",
                 action_params={"code": f"# Analyze exception:\n'''\n{raw[:2000]}\n'''"}
             )
@@ -307,7 +307,7 @@ class AmbientSentinel:
                     return AmbientSuggestion(
                         category="clipboard_json",
                         title="JSON Data Detected",
-                        message="Valid JSON data was detected on your clipboard. Inspect, format, or convert with JARVIS?",
+                        message="Valid JSON data was detected on your clipboard. Inspect, format, or convert with Covemind?",
                         suggested_action="smart_clipboard_assistant",
                         action_params={"action": "read"}
                     )
@@ -331,7 +331,7 @@ class AmbientSentinel:
                 return AmbientSuggestion(
                     category="clipboard_file",
                     title="File Path Detected",
-                    message=f"Local file path detected: {candidate_path.name}. Would you like JARVIS to summarize or inspect it?",
+                    message=f"Local file path detected: {candidate_path.name}. Would you like Covemind to summarize or inspect it?",
                     suggested_action="summarize_local_document",
                     action_params={"file_path": str(candidate_path)}
                 )
@@ -383,7 +383,7 @@ class AmbientSentinel:
         # 1. Native Windows Toast Notification (Cooperative non-blocking background thread)
         if notify_toast:
             from core.os_adapter import show_notification
-            show_notification(str(suggestion.title), str(suggestion.message), app_id="JARVIS Sentinel")
+            show_notification(str(suggestion.title), str(suggestion.message), app_id="Covemind Sentinel")
 
         # 2. WebSocket Broadcast (To Cyberpunk HUD & React Desktop App)
         if broadcast_ws:
@@ -444,7 +444,7 @@ ambient_sentinel = AmbientSentinel()
 def sentinel_get_hardware_status() -> Dict[str, Any]:
     """
     Inspects battery level, AC power state, CPU load, RAM usage, and active power profile.
-    Used by JARVIS to dynamically budget computation and advise the user on system vitals.
+    Used by Covemind to dynamically budget computation and advise the user on system vitals.
     """
     metrics = hardware_sentinel.inspect_hardware()
     return {

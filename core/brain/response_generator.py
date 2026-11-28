@@ -1,5 +1,5 @@
 """
-JARVIS Brain — Response Generator
+Covemind Brain — Response Generator
 Post-processes LLM output: formats responses, adds execution summaries,
 and prepares final user-facing text.
 """

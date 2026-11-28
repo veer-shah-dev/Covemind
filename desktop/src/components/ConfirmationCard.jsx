@@ -17,7 +17,7 @@ const FRIENDLY_ACTIONS = {
 
 const HIGH_RISK = new Set(['HIGH_RISK', 'CRITICAL'])
 
-// Asks the owner before JARVIS does something that changes their computer or sends data out.
+// Asks the owner before Covemind does something that changes their computer or sends data out.
 export default function ConfirmationCard({ confirmation, onApprove, onDeny }) {
   const [alwaysAllow, setAlwaysAllow] = useState(false)
   if (!confirmation) return null
@@ -28,7 +28,7 @@ export default function ConfirmationCard({ confirmation, onApprove, onDeny }) {
   const reason =
     risk_reason ||
     (HIGH_RISK.has(risk_level)
-      ? 'This could change system settings, run code or delete files. JARVIS needs your explicit OK.'
+      ? 'This could change system settings, run code or delete files. Covemind needs your explicit OK.'
       : 'This will make a change on your computer. Please confirm.')
 
   return (
@@ -47,7 +47,7 @@ export default function ConfirmationCard({ confirmation, onApprove, onDeny }) {
             <ShieldCheck size={18} />
           </div>
           <div>
-            <h3 className="text-sm font-semibold tracking-wide text-white">JARVIS needs your permission</h3>
+            <h3 className="text-sm font-semibold tracking-wide text-white">Covemind needs your permission</h3>
             <p className="text-[11px] text-gray-400">
               Nothing happens until you decide{timeout_seconds ? ` (expires in ${timeout_seconds}s)` : ''}.
             </p>

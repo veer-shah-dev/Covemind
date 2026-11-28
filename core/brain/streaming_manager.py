@@ -1,5 +1,5 @@
 """
-JARVIS Brain — Streaming Manager
+Covemind Brain — Streaming Manager
 Handles real-time token streaming, SSE event formatting,
 and WebSocket message framing for live UI updates.
 """

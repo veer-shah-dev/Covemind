@@ -1,5 +1,5 @@
 """
-JARVIS Multi-Agent System
+Covemind Multi-Agent System
 Specialized agents that collaborate through a message bus.
 """
 

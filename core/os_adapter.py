@@ -1,5 +1,5 @@
 """
-JARVIS — Operating-system adapter
+Covemind — Operating-system adapter
 
 The one place for desktop integrations that differ per OS (notifications, opening files
 and URLs). Tools call these helpers instead of embedding PowerShell / ctypes snippets, so a
@@ -68,7 +68,7 @@ def _notify_now(title: str, message: str, app_id: str, fallback_dialog: bool) ->
         return False
 
 
-def show_notification(title: str, message: str, app_id: str = "JARVIS",
+def show_notification(title: str, message: str, app_id: str = "Covemind",
                       fallback_dialog: bool = False, background: bool = True) -> None:
     """Show a desktop notification. Non-blocking by default."""
     if background:

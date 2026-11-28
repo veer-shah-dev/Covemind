@@ -39,7 +39,7 @@ function App() {
   const tokenRef = useRef('')
 
   // ─── Conversation & assistant state ──────────────────────────────────────
-  const [messages, setMessages] = useState([{ sender: 'JARVIS', text: 'Hello! How can I help you today?' }])
+  const [messages, setMessages] = useState([{ sender: 'Covemind', text: 'Hello! How can I help you today?' }])
   const [input, setInput] = useState('')
   const [status, setStatus] = useState('OFFLINE')
   const [activeAgent, setActiveAgent] = useState('None')
@@ -63,7 +63,7 @@ function App() {
   const [showActivity, setShowActivity] = useState(false)
 
   const addMessage = (msg) => setMessages((prev) => [...prev, msg])
-  const systemMessage = (text) => addMessage({ sender: 'JARVIS', isSystem: true, text })
+  const systemMessage = (text) => addMessage({ sender: 'Covemind', isSystem: true, text })
 
   useEffect(() => {
     voiceReplyRef.current = voiceReplyEnabled
@@ -119,7 +119,7 @@ function App() {
       if (data.success && data.transcript) {
         addMessage({ sender: 'YOU', text: data.transcript })
         if (data.response) {
-          addMessage({ sender: 'JARVIS', text: data.response })
+          addMessage({ sender: 'Covemind', text: data.response })
           speakText(data.response)
         }
         refreshEveryday()
@@ -144,10 +144,10 @@ function App() {
         setMessages((prev) => {
           const next = [...prev]
           const last = next[next.length - 1]
-          if (last && last.sender === 'JARVIS' && !last.isSystem && last.streaming) {
+          if (last && last.sender === 'Covemind' && !last.isSystem && last.streaming) {
             next[next.length - 1] = { ...last, text: last.text + data.chunk }
           } else {
-            next.push({ sender: 'JARVIS', text: data.chunk, streaming: true })
+            next.push({ sender: 'Covemind', text: data.chunk, streaming: true })
           }
           return next
         })
@@ -240,7 +240,7 @@ function App() {
     if (!text.trim()) return
     addMessage({ sender: 'YOU', text })
     if (!socketRef.current?.send({ command: 'chat', message: text })) {
-      systemMessage('Not connected to JARVIS right now — reconnecting. Please try again in a moment.')
+      systemMessage('Not connected to Covemind right now — reconnecting. Please try again in a moment.')
     }
   }
 
@@ -386,7 +386,7 @@ function App() {
               className={`w-2 h-2 rounded-full ${status === 'OFFLINE' ? 'bg-red-500' : status === 'THINKING' ? 'bg-cyan-400 animate-pulse' : 'bg-emerald-400'}`}
               title={status === 'OFFLINE' ? 'Reconnecting…' : 'Connected'}
             />
-            <span className="text-[11px] font-mono tracking-wider text-cyan-400 font-medium">JARVIS</span>
+            <span className="text-[11px] font-mono tracking-wider text-cyan-400 font-medium">Covemind</span>
             <div className="flex items-center bg-black/60 p-0.5 rounded-xl border border-white/10 ml-3" style={{ WebkitAppRegion: 'no-drag' }}>
               {[
                 ['everyday', 'Everyday Mode'],
@@ -414,7 +414,7 @@ function App() {
               {voiceReplyEnabled ? <Volume2 size={11} /> : <VolumeX size={11} />}
               {voiceReplyEnabled ? 'Voice on' : 'Voice off'}
             </button>
-            {topButton(() => setShowActivity(true), 'What JARVIS did on this PC', History, 'Activity')}
+            {topButton(() => setShowActivity(true), 'What Covemind did on this PC', History, 'Activity')}
             {topButton(() => setShowSettings(true), 'Settings', Settings, 'Settings')}
             {topButton(() => setShowOnboarding(true), 'Setup wizard', Wand2, 'Setup')}
             {topButton(handleResetState, 'Cancel running tasks and reset', RefreshCw, 'Reset')}
@@ -458,7 +458,7 @@ function App() {
           onFinish={(name) => {
             setShowOnboarding(false)
             writePref('jarvis_onboarding_done', 'true')
-            addMessage({ sender: 'JARVIS', text: `Welcome aboard${name ? ', ' + name : ''}! How can I help you today?` })
+            addMessage({ sender: 'Covemind', text: `Welcome aboard${name ? ', ' + name : ''}! How can I help you today?` })
           }}
         />
         <SettingsPanel isOpen={showSettings} token={token} onClose={() => setShowSettings(false)} />

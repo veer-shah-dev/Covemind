@@ -1,5 +1,5 @@
 """
-JARVIS Memory System (v2.0 — Tiered Architecture)
+Covemind Memory System (v2.0 — Tiered Architecture)
 Implements persistent, semantic, encrypted memory using ChromaDB.
 Falls back to a JSON-based store if ChromaDB is not installed.
 
@@ -380,7 +380,7 @@ class ConversationStore:
             return ""
         lines = []
         for turn in recent:
-            role_label = "User" if turn["role"] == "user" else "JARVIS"
+            role_label = "User" if turn["role"] == "user" else "Covemind"
             lines.append(f"{role_label}: {turn['content']}")
         return "\n".join(lines)
 
@@ -541,7 +541,7 @@ class EpisodicMemory:
 # ─── Main Memory System ───────────────────────────────────────────────────────
 class JarvisMemory:
     """
-    Primary JARVIS memory system (v2.0 — Tiered Architecture).
+    Primary Covemind memory system (v2.0 — Tiered Architecture).
     Uses ChromaDB for semantic vector retrieval when available,
     otherwise falls back to JSON keyword search.
 
@@ -554,7 +554,7 @@ class JarvisMemory:
     CATEGORIES = ("conversation", "preference", "task", "knowledge", "workflow")
 
     def __init__(self):
-        log.info("Initializing JARVIS Memory System v2.0...")
+        log.info("Initializing Covemind Memory System v2.0...")
         self._json_store    = JSONMemoryStore(JSON_STORE)
         self.conversations  = ConversationStore()
         self.episodes       = EpisodicMemory()
@@ -864,7 +864,7 @@ class JarvisMemory:
             return ""
 
         # Clean query to check for generic greetings or short strings
-        q_clean = query.strip().lower().replace("jarvis", "").replace(".", "").replace("!", "").replace(",", "").strip()
+        q_clean = query.strip().lower().replace("jarvis", "").replace("covemind", "").replace(".", "").replace("!", "").replace(",", "").strip()
         greetings = {"hi", "hello", "hii", "hey", "yo", "sup", "good morning", "good afternoon", "good evening", "greetings"}
         
         if q_clean in greetings or len(q_clean) < 4:
@@ -881,7 +881,7 @@ class JarvisMemory:
         valid_memories = [m for m in memories if m.get("distance", 1.0) <= 0.55]
         
         if valid_memories:
-            lines = ["[JARVIS MEMORY — Relevant knowledge]"]
+            lines = ["[Covemind MEMORY — Relevant knowledge]"]
             for m in valid_memories:
                 cat = m["metadata"].get("category", "?")
                 lines.append(f"  [{cat}] {m['content'][:200]}")
@@ -890,7 +890,7 @@ class JarvisMemory:
         # Recent episodic context scoped to owner and session
         recent_episodes = self.episodes.search(query, top_k=3, user_id=user_id, session_id=session_id, allow_system_scope=allow_system_scope)
         if recent_episodes:
-            ep_lines = ["[JARVIS EPISODES — Recent interaction summaries]"]
+            ep_lines = ["[Covemind EPISODES — Recent interaction summaries]"]
             for ep in recent_episodes:
                 ep_lines.append(f"  {ep['summary'][:200]}")
             parts.append("\n".join(ep_lines))

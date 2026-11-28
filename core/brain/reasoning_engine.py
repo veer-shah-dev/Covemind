@@ -1,5 +1,5 @@
 """
-JARVIS Brain — Reasoning Engine
+Covemind Brain — Reasoning Engine
 Owns the Gemini LLM client, chat session management, model fallback,
 and retry logic with exponential backoff.
 """
@@ -771,7 +771,7 @@ class ReasoningEngine:
                     text = getattr(response, "text", None)
                     history.append({"role": "user", "content": raw_msg})
                     history.append({"role": "assistant", "content": text or ""})
-                    return text or "[JARVIS returned an empty response]"
+                    return text or "[Covemind returned an empty response]"
                 except Exception as e:
                     if classify_provider_error(e) == MODEL_NOT_FOUND and self._recover_model("gemini"):
                         chat = self.create_chat_session(self._system_prompt, self._tools,

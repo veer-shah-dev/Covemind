@@ -1,5 +1,5 @@
 """
-JARVIS — Tool Usage Prompt Layer
+Covemind — Tool Usage Prompt Layer
 Loaded when tools are available. Dynamically includes the tool list.
 """
 

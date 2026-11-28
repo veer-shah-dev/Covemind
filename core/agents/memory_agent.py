@@ -1,5 +1,5 @@
 """
-JARVIS — Memory Agent
+Covemind — Memory Agent
 Background agent for intelligent memory operations:
 auto-summarization, importance scoring, and proactive context preparation.
 """
@@ -97,7 +97,7 @@ class MemoryAgent(BaseAgent):
 
             # 2. Query LLM to identify updates
             prompt = (
-                "You are the JARVIS Memory Agent. Analyze the following recent task execution history and identify if we should update our persistent project memory files in the 'brain/' directory:\n\n"
+                "You are the Covemind Memory Agent. Analyze the following recent task execution history and identify if we should update our persistent project memory files in the 'brain/' directory:\n\n"
                 f"[RECENT TASK HISTORY]\n{task_logs}\n\n"
                 "Focus on three aspects:\n"
                 "1. DECISIONS: Any new engineering/architectural decisions made (e.g. database choice, library additions).\n"

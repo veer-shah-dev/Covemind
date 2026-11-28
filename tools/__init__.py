@@ -1,5 +1,5 @@
 """
-JARVIS Tools Package
+Covemind Tools Package
 Auto-discovery registry for all tool modules.
 """
 

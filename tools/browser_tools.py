@@ -1,5 +1,5 @@
 """
-JARVIS Browser Automation Tools (Playwright)
+Covemind Browser Automation Tools (Playwright)
 Provides headless and headed browser control:
   - open_url              : Navigate to a URL
   - browser_screenshot    : Screenshot a webpage

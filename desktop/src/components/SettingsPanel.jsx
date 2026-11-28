@@ -5,7 +5,7 @@ import { api, apiBase } from '../api'
 import ProviderSetup, { PROVIDERS } from './ProviderSetup'
 
 // Where beta testers report problems and ideas (GitHub's "new issue" chooser).
-export const FEEDBACK_URL = 'https://github.com/veer-21/Jarvis/issues/new/choose'
+export const FEEDBACK_URL = 'https://github.com/veer-shah-dev/Covemind/issues/new/choose'
 
 function openExternal(url) {
   if (window.jarvis && typeof window.jarvis.openExternal === 'function') window.jarvis.openExternal(url)
@@ -30,14 +30,14 @@ function PinSection({ token }) {
       await api('/auth/set-pin', { method: 'POST', token, body: { new_pin: pin, confirm_pin: confirm } })
       setPin('')
       setConfirm('')
-      setMsg('PIN saved. Browsers will need it to unlock JARVIS; the desktop app signs in automatically.')
+      setMsg('PIN saved. Browsers will need it to unlock Covemind; the desktop app signs in automatically.')
     } catch (e) {
       setMsg(e.message)
     }
   }
   return (
     <Section title="App lock PIN">
-      <p className="text-[11px] text-gray-500">Protects the browser version of JARVIS on this PC. At least 4 characters.</p>
+      <p className="text-[11px] text-gray-500">Protects the browser version of Covemind on this PC. At least 4 characters.</p>
       <div className="flex gap-2">
         {[
           [pin, setPin, 'New PIN'],
@@ -172,13 +172,13 @@ export default function SettingsPanel({ isOpen, token, onClose }) {
             </select>
           </label>
           <p className="text-[11px] text-gray-500">
-            If the main AI is unavailable, JARVIS automatically uses the others you configured, then local Ollama. Model changes apply after a restart.
+            If the main AI is unavailable, Covemind automatically uses the others you configured, then local Ollama. Model changes apply after a restart.
           </p>
         </Section>
 
         <Section title="Saved permissions">
           {allowed.length === 0 ? (
-            <p className="text-xs text-gray-500">No actions are pre-approved. JARVIS asks every time.</p>
+            <p className="text-xs text-gray-500">No actions are pre-approved. Covemind asks every time.</p>
           ) : (
             allowed.map((tool) => (
               <div key={tool} className="flex items-center justify-between text-xs bg-white/5 rounded-xl px-3 py-2">

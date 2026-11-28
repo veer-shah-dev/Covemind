@@ -1,5 +1,5 @@
 """
-JARVIS — Planner Prompt Layer
+Covemind — Planner Prompt Layer
 Loaded only during multi-step task planning and autonomous execution.
 """
 

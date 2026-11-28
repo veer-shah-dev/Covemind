@@ -1,5 +1,5 @@
 """
-JARVIS Sandboxed Streaming Code REPL Engine (Phase 2)
+Covemind Sandboxed Streaming Code REPL Engine (Phase 2)
 Stateful, persistent Python & PowerShell runtime environments with live output streaming.
 
 Inspired by openinterpreter:

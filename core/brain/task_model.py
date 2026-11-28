@@ -1,5 +1,5 @@
 """
-JARVIS Brain — Structured Task Model
+Covemind Brain — Structured Task Model
 Defines the authoritative lifecycle states, execution graph nodes,
 and audit trails for personal assistant tasks.
 """

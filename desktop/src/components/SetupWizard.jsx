@@ -67,7 +67,7 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
         animate={{ opacity: 1, scale: 1 }}
         className="w-full max-w-xl bg-zinc-950/90 border border-cyan-500/30 rounded-3xl p-8 text-white flex flex-col gap-6"
         role="dialog"
-        aria-label="JARVIS setup"
+        aria-label="Covemind setup"
       >
         <div className="flex items-center justify-between border-b border-white/10 pb-4">
           <div className="flex items-center gap-3">
@@ -75,7 +75,7 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
               <Wand2 size={20} />
             </div>
             <div>
-              <h2 className="text-base font-semibold">Welcome to JARVIS</h2>
+              <h2 className="text-base font-semibold">Welcome to Covemind</h2>
               <p className="text-xs text-gray-400">{STEPS[step]}</p>
             </div>
           </div>
@@ -91,7 +91,7 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
 
         {step === 0 && (
           <div className="flex flex-col gap-4">
-            <p className="text-xs text-gray-300">What should JARVIS call you, and where are you? (Used for greetings, weather and briefings.)</p>
+            <p className="text-xs text-gray-300">What should Covemind call you, and where are you? (Used for greetings, weather and briefings.)</p>
             <input
               type="text"
               placeholder="Your name"
@@ -112,7 +112,7 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
         {step === 1 && (
           <div className="flex flex-col gap-4">
             <p className="text-xs text-gray-300">
-              JARVIS needs an AI model to think. Pick one — you can add more later in Settings.
+              Covemind needs an AI model to think. Pick one — you can add more later in Settings.
               {anyCloudKey ? ' A key is already configured, so you can also skip this step.' : ''}
             </p>
             <div className="grid grid-cols-2 gap-2">
@@ -158,7 +158,7 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
             <div className="flex items-start gap-2">
               <ShieldCheck size={16} className="text-emerald-400 shrink-0 mt-0.5" />
               <p>
-                <b>JARVIS asks before acting.</b> Deleting or writing files, running code, typing into apps and similar actions always show a permission prompt. Secrets (.env files, SSH keys, browser passwords) are never read. Everything it does is listed under Activity.
+                <b>Covemind asks before acting.</b> Deleting or writing files, running code, typing into apps and similar actions always show a permission prompt. Secrets (.env files, SSH keys, browser passwords) are never read. Everything it does is listed under Activity.
               </p>
             </div>
             <label className="flex items-center gap-2 mt-2 cursor-pointer">

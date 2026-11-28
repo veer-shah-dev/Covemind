@@ -1,5 +1,5 @@
 """
-JARVIS Brain Package
+Covemind Brain Package
 Modular AI reasoning architecture with specialized sub-engines.
 
 Usage:

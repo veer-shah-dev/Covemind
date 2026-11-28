@@ -1,5 +1,5 @@
 """
-JARVIS Brain — Memory Policy
+Covemind Brain — Memory Policy
 Enforces strict separation between:
 1. Conversation Context (transient rolling dialogue window)
 2. Task State (active execution graph & context)

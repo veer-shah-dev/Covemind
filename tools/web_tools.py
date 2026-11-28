@@ -1,5 +1,5 @@
 """
-JARVIS Web Tools
+Covemind Web Tools
 Provides internet research capabilities:
   - web_search         : DuckDuckGo search, returns top results
   - fetch_webpage      : Download and parse a webpage's main text

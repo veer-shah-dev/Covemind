@@ -1,5 +1,5 @@
 """
-JARVIS Security Layer
+Covemind Security Layer
 Handles:
   - Owner PIN authentication (bcrypt hashed)
   - Symmetric encryption/decryption of sensitive data (Fernet)
@@ -251,7 +251,7 @@ class EncryptionEngine:
         """Wrap the key with Windows DPAPI (only this Windows user can unwrap it)."""
         try:
             import win32crypt
-            blob = win32crypt.CryptProtectData(raw, "JARVIS memory key", None, None, None, 0)
+            blob = win32crypt.CryptProtectData(raw, "Covemind memory key", None, None, None, 0)
             return cls._DPAPI_PREFIX + base64.b64encode(blob)
         except Exception:
             return raw  # non-Windows or pywin32 missing: plain key file (previous behaviour)
@@ -621,7 +621,7 @@ class SecurityGuard:
         })
 
         print(f"\n{'='*60}")
-        print(f"  ⚠️  JARVIS SECURITY ALERT — Risk Level: {risk}")
+        print(f"  ⚠️  Covemind SECURITY ALERT — Risk Level: {risk}")
         print(f"{'='*60}")
         print(f"  Command: {command}")
         print(f"  This action could modify or damage the system.")
@@ -833,7 +833,7 @@ class SecurityGuard:
 
         # 2. Terminal CLI Fallback
         print(f"\n{'='*60}")
-        print(f"  ⚠️  JARVIS SECURITY CONFIRMATION REQUIRED")
+        print(f"  ⚠️  Covemind SECURITY CONFIRMATION REQUIRED")
         print(f"{'='*60}")
         print(f"  Tool: {tool_name}")
         print(f"  Risk Level: {effective_risk.value}")

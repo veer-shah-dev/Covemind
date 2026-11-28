@@ -1,5 +1,5 @@
 """
-JARVIS Brain — Central Orchestrator
+Covemind Brain — Central Orchestrator
 Slim coordinator that delegates to specialized sub-engines.
 
 This is the primary entry point for all AI operations. It wires together:
@@ -77,7 +77,7 @@ from core.security import RiskLevel
 
 class Brain:
     """
-    Central JARVIS Brain — the slim orchestrator.
+    Central Covemind Brain — the slim orchestrator.
 
     Coordinates all sub-engines without containing business logic itself.
     Each sub-engine is independently testable and replaceable.
@@ -90,7 +90,7 @@ class Brain:
         memory=None,
         planner=None,
     ):
-        log.info("Initializing JARVIS Brain (v3.0 — modular architecture)...")
+        log.info("Initializing Covemind Brain (v3.0 — modular architecture)...")
         if memory is None:
             memory = JarvisMemory()
 
@@ -350,7 +350,7 @@ class Brain:
             context:      Optional ExecutionContext instance.
 
         Returns:
-            JARVIS's text response.
+            Covemind's text response.
         """
         ctx = context if context is not None else self._local_context(store_memory=store_memory)
         return self.orchestrator.process(user_input, context=ctx)

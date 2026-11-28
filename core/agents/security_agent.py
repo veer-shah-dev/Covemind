@@ -1,5 +1,5 @@
 """
-JARVIS — Security Agent
+Covemind — Security Agent
 Handles all security decisions: threat assessment, permission enforcement,
 anomaly detection, and audit log analysis.
 """

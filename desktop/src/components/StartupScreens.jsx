@@ -6,7 +6,7 @@ export function StartingScreen({ seconds }) {
     <div className="flex h-screen w-full items-center justify-center p-8">
       <div className="glass-panel p-10 rounded-3xl flex flex-col items-center gap-4 border border-white/10 text-white">
         <Loader2 className="text-cyan-400 w-10 h-10 animate-spin" />
-        <h2 className="text-lg font-light tracking-widest uppercase">Starting JARVIS</h2>
+        <h2 className="text-lg font-light tracking-widest uppercase">Starting Covemind</h2>
         <p className="text-xs text-gray-400">{seconds > 15 ? 'First start can take up to a minute while models load…' : 'Loading the assistant…'}</p>
       </div>
     </div>
@@ -18,7 +18,7 @@ export function BackendUnavailableScreen({ onRetry, onOpenLogs }) {
     <div className="flex h-screen w-full items-center justify-center p-8">
       <div className="glass-panel p-10 rounded-3xl flex flex-col items-center gap-4 border border-amber-500/30 text-white max-w-md text-center">
         <PlugZap className="text-amber-400 w-10 h-10" />
-        <h2 className="text-lg font-semibold">JARVIS could not start</h2>
+        <h2 className="text-lg font-semibold">Covemind could not start</h2>
         <p className="text-xs text-gray-300">
           The assistant engine did not respond. Try again; if it keeps failing, open the logs and send them with the “Export diagnostics” option.
         </p>
@@ -47,7 +47,7 @@ export function LoginScreen({ pin, setPin, onSubmit, error }) {
         className="glass-panel p-10 rounded-3xl flex flex-col items-center gap-5 border border-white/10"
       >
         <Lock className="text-cyan-400 w-12 h-12 mb-2" />
-        <h2 className="text-xl font-light tracking-widest text-white uppercase">Unlock JARVIS</h2>
+        <h2 className="text-xl font-light tracking-widest text-white uppercase">Unlock Covemind</h2>
         <input
           type="password"
           autoFocus

@@ -1,5 +1,5 @@
 """
-JARVIS Desktop Automation Tools
+Covemind Desktop Automation Tools
 Provides system-level automation capabilities:
   - take_screenshot       : Capture the full screen
   - get_active_window     : Return the title of the focused window

@@ -1,5 +1,5 @@
 """
-JARVIS Voice Manager — Continuous Voice Mode (Phase 1 V2)
+Covemind Voice Manager — Continuous Voice Mode (Phase 1 V2)
 Runs in a background thread, listens for the wake word, routes commands
 through the local IntentClassifier for zero-latency execution, and falls
 back to the Brain for complex queries.

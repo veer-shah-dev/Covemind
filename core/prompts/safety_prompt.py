@@ -1,5 +1,5 @@
 """
-JARVIS — Safety & Security Prompt Layer
+Covemind — Safety & Security Prompt Layer
 Always loaded. Non-negotiable safety constraints.
 """
 

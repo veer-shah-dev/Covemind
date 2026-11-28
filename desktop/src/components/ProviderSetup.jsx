@@ -96,7 +96,7 @@ export default function ProviderSetup({ token, providerId, configured, onSaved, 
         await api('/settings', { method: 'PUT', token, body: { primary_engine: provider.id } })
       }
       setKey('')
-      setState({ kind: 'ok', message: 'Saved securely in Windows Credential Manager. Restart JARVIS to use it.' })
+      setState({ kind: 'ok', message: 'Saved securely in Windows Credential Manager. Restart Covemind to use it.' })
       onSaved && onSaved(provider.id)
     } catch (e) {
       setState({ kind: 'error', message: e.message })

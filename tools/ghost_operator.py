@@ -1,5 +1,5 @@
 """
-JARVIS — The Ghost Operator
+Covemind — The Ghost Operator
 Background desktop automation without moving or seizing the physical mouse cursor.
 Dispatches Win32 messages (PostMessage/SendMessage) directly to target HWNDs
 and leverages Windows UI Automation (UIA) programmatic patterns.

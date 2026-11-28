@@ -1,4 +1,4 @@
-# Releasing JARVIS
+# Releasing Covemind
 
 ## Release checklist
 
@@ -8,8 +8,8 @@
    Windows 11 Home has no Windows Sandbox):
    - install, finish the wizard with a real key, chat, set a reminder, add a to-do,
      approve and deny a permission prompt, check Activity, export diagnostics;
-   - quit from the tray and confirm no `jarvis-backend.exe` keeps running;
-   - uninstall and confirm the app is gone (data in `%LOCALAPPDATA%\JARVIS` is kept by design).
+   - quit from the tray and confirm no `covemind-backend.exe` keeps running;
+   - uninstall and confirm the app is gone (data in `%LOCALAPPDATA%\Covemind` is kept by design).
 4. Tag and push: `git tag v0.9.1 && git push origin v0.9.1`. The **Release** workflow builds the
    installer and publishes a GitHub release with `latest.yml`, which the in-app auto-updater uses.
 
@@ -21,7 +21,7 @@ uv run python scripts/build_installer.py          # full installer -> desktop\re
 uv run python scripts/build_installer.py --dir    # unpacked app for quick testing
 ```
 
-The backend bundle (`packaging/dist/jarvis-backend`, ~400 MB) excludes optional heavy features
+The backend bundle (`packaging/dist/covemind-backend`, ~400 MB) excludes optional heavy features
 (offline speech recognition, Playwright browsers); those are add-ons.
 
 ## Code signing (removes the SmartScreen warning)

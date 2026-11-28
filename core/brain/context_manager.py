@@ -1,5 +1,5 @@
 """
-JARVIS Brain — Context Manager
+Covemind Brain — Context Manager
 Builds enriched prompts by assembling memory context, conversation history,
 and relevant state into the user message before sending to the LLM.
 """

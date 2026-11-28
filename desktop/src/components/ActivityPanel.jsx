@@ -36,7 +36,7 @@ const label = (tool) => TOOL_LABELS[tool] || String(tool || 'an action').replace
 function describe(entry) {
   const what = label(entry.tool)
   if (entry.kind === 'tool')
-    return { icon: entry.ok ? CheckCircle2 : XCircle, tone: entry.ok ? 'text-emerald-400' : 'text-amber-300', text: entry.ok ? `JARVIS ${what}` : `Tried but failed: ${what}` }
+    return { icon: entry.ok ? CheckCircle2 : XCircle, tone: entry.ok ? 'text-emerald-400' : 'text-amber-300', text: entry.ok ? `Covemind ${what}` : `Tried but failed: ${what}` }
   if (entry.kind === 'blocked') return { icon: ShieldAlert, tone: 'text-red-400', text: `Blocked: ${what}` }
   if (entry.kind === 'permission')
     return {
@@ -47,7 +47,7 @@ function describe(entry) {
   return { icon: History, tone: 'text-gray-400', text: entry.kind }
 }
 
-/** Everything JARVIS did on this computer, newest first. */
+/** Everything Covemind did on this computer, newest first. */
 export default function ActivityPanel({ isOpen, token, onClose }) {
   const [entries, setEntries] = useState([])
   const [error, setError] = useState('')
@@ -90,7 +90,7 @@ export default function ActivityPanel({ isOpen, token, onClose }) {
             </button>
           </div>
         </div>
-        <p className="text-[11px] text-gray-500">Every action JARVIS took on this PC. Arguments are shown with secrets hidden.</p>
+        <p className="text-[11px] text-gray-500">Every action Covemind took on this PC. Arguments are shown with secrets hidden.</p>
         {error && <p className="text-xs text-amber-300">{error}</p>}
         <div className="flex-1 overflow-y-auto flex flex-col gap-1.5 select-text">
           {entries.length === 0 && <p className="text-xs text-gray-500">Nothing yet.</p>}

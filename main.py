@@ -1,6 +1,6 @@
 """
-JARVIS — Main Entry Point
-Production CLI for the JARVIS AI Operating System.
+Covemind — Main Entry Point
+Production CLI for the Covemind AI Operating System.
 
 Usage:
     python main.py                  # Interactive text mode (default)
@@ -57,7 +57,7 @@ _SHUTDOWN = False
 def _signal_handler(sig, frame):
     global _SHUTDOWN
     _SHUTDOWN = True
-    print("\n\n[JARVIS] Emergency Dead-Man's Switch activated! Halting all digital hands and closing systems gracefully...")
+    print("\n\n[Covemind] Emergency Dead-Man's Switch activated! Halting all digital hands and closing systems gracefully...")
     try:
         from tools.automation_tools import trigger_emergency_stop
         trigger_emergency_stop()
@@ -72,7 +72,7 @@ signal.signal(signal.SIGTERM, _signal_handler)
 
 def bootstrap() -> tuple[JarvisBrain, JarvisMemory, VoiceInterface]:
     """
-    Initialize all JARVIS subsystems in order and return them.
+    Initialize all Covemind subsystems in order and return them.
     """
     print(BANNER)
     print("=" * 55)
@@ -108,7 +108,7 @@ def bootstrap() -> tuple[JarvisBrain, JarvisMemory, VoiceInterface]:
     print(f"  Memory: {mem_stats['long_term_memories']} stored memories")
     print(f"  Type 'exit', 'quit', or press Ctrl+C to shutdown")
     print("=" * 55)
-    log.info("JARVIS bootstrap complete.")
+    log.info("Covemind bootstrap complete.")
     return brain, memory, voice
 
 
@@ -183,7 +183,7 @@ def run_text_mode(brain: JarvisBrain, voice: VoiceInterface) -> None:
             continue
         elif cmd.startswith("task:"):
             task_desc = user_input[5:].strip()
-            print(f"\n[JARVIS] Starting autonomous task execution: {task_desc}")
+            print(f"\n[Covemind] Starting autonomous task execution: {task_desc}")
             result = brain.execute_task(task_desc)
             print(result)
             continue
@@ -200,11 +200,11 @@ def run_text_mode(brain: JarvisBrain, voice: VoiceInterface) -> None:
             init_project_brain()
             continue
         elif cmd == "brain update":
-            print("\n[JARVIS] Running Project Brain auto-update cycle...")
+            print("\n[Covemind] Running Project Brain auto-update cycle...")
             from core.agents.base_agent import create_system_message
             msg = create_system_message(sender="cli", recipient="memory", content="", metadata={"action": "update_project_brain"})
             res = brain._memory_agent.process(msg)
-            print(f"\n[JARVIS] Update result: {res.content}")
+            print(f"\n[Covemind] Update result: {res.content}")
             continue
 
         # Normal AI response
@@ -214,7 +214,7 @@ def run_text_mode(brain: JarvisBrain, voice: VoiceInterface) -> None:
 
 def run_voice_mode(brain: JarvisBrain, voice: VoiceInterface) -> None:
     """Continuous voice interaction loop."""
-    print("\n[MODE] Voice Interaction — Speak to JARVIS.\n")
+    print("\n[MODE] Voice Interaction — Speak to Covemind.\n")
     voice.speak("Voice systems online. I am listening, sir.")
 
     while not _SHUTDOWN:
@@ -260,7 +260,7 @@ def run_unified_mode(brain: JarvisBrain, memory: JarvisMemory, voice: VoiceInter
     import time
 
     print("\n" + "=" * 60)
-    print("  🚀 JARVIS UNIFIED OPERATING SYSTEM ACTIVE")
+    print("  🚀 Covemind UNIFIED OPERATING SYSTEM ACTIVE")
     print("  - Web Dashboard:  http://localhost:7799 (Opening in browser...)")
     print("  - Voice Engine:   Microphone active (Speak or press F9)")
     print("  - Terminal CLI:   Type commands below anytime")
@@ -293,7 +293,7 @@ def run_unified_mode(brain: JarvisBrain, memory: JarvisMemory, voice: VoiceInter
     def voice_loop():
         time.sleep(1.0)
         try:
-            voice.speak("JARVIS unified operating system online. I am listening, sir.")
+            voice.speak("Covemind unified operating system online. I am listening, sir.")
         except Exception:
             pass
         while not _SHUTDOWN:
@@ -313,7 +313,7 @@ def run_unified_mode(brain: JarvisBrain, memory: JarvisMemory, voice: VoiceInter
                         print(res)
                     else:
                         resp = brain.process_input(spoken)
-                        print(f"\nJARVIS: {resp}\nYOU  ▶  ", end="", flush=True)
+                        print(f"\nCovemind: {resp}\nYOU  ▶  ", end="", flush=True)
                         voice.speak(resp)
             except Exception as e:
                 log.debug(f"Voice loop error: {e}")
@@ -328,7 +328,7 @@ def run_unified_mode(brain: JarvisBrain, memory: JarvisMemory, voice: VoiceInter
 
 def run_single_task(brain: JarvisBrain, task: str) -> None:
     """Execute one autonomous task and exit."""
-    print(f"\n[JARVIS] Autonomous Task Mode: {task}\n")
+    print(f"\n[Covemind] Autonomous Task Mode: {task}\n")
     result = brain.execute_task(task)
     print(result)
 
@@ -340,11 +340,11 @@ def run_api_server(open_browser_tab: bool = True) -> None:
         import threading
         import webbrowser
         
-        print("\n[JARVIS] Starting API Server on http://localhost:7799\n")
+        print("\n[Covemind] Starting API Server on http://localhost:7799\n")
         
         # Auto-open the UI in the default browser after a short delay to let server start
         def open_browser():
-            print("\n[JARVIS] Launching Dashboard UI in your default browser...")
+            print("\n[Covemind] Launching Dashboard UI in your default browser...")
             webbrowser.open("http://localhost:7799/")
             
         if open_browser_tab:
@@ -366,7 +366,7 @@ def run_api_server(open_browser_tab: bool = True) -> None:
 def _print_status(brain: JarvisBrain) -> None:
     """Print system status summary."""
     status = brain.status()
-    print("\n── JARVIS System Status ──────────────────────")
+    print("\n── Covemind System Status ──────────────────────")
     for k, v in status.items():
         print(f"  {k:<20}: {v}")
     print("─────────────────────────────────────────────\n")
@@ -376,7 +376,7 @@ def _print_status(brain: JarvisBrain) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="JARVIS — Personal AI Operating System",
+        description="Covemind — Personal AI Operating System",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--voice",  action="store_true", help="Run in voice interaction mode")
@@ -409,17 +409,17 @@ def main() -> None:
     try:
         brain, memory, voice = bootstrap()
     except Exception as e:
-        print(f"\n[FATAL] JARVIS failed to start: {e}")
+        print(f"\n[FATAL] Covemind failed to start: {e}")
         log.critical(f"Bootstrap failed: {e}")
         sys.exit(1)
 
     # Project Brain Update
     if args.brain_update:
-        print("\n[JARVIS] Running Project Brain auto-update cycle...")
+        print("\n[Covemind] Running Project Brain auto-update cycle...")
         from core.agents.base_agent import create_system_message
         msg = create_system_message(sender="cli", recipient="memory", content="", metadata={"action": "update_project_brain"})
         res = brain._memory_agent.process(msg)
-        print(f"\n[JARVIS] Update result: {res.content}")
+        print(f"\n[Covemind] Update result: {res.content}")
         return
 
     # Status-only mode
@@ -434,7 +434,7 @@ def main() -> None:
 
     # Initialize background proactive daemon
     def proactive_notifier(msg: str):
-        print(f"\n[JARVIS Proactive Alert] 🔔 {msg}\n")
+        print(f"\n[Covemind Proactive Alert] 🔔 {msg}\n")
         try:
             voice.speak(msg)
         except Exception:
@@ -457,8 +457,8 @@ def main() -> None:
     finally:
         daemon.stop()
 
-    print("\n[JARVIS] Systems offline. Goodbye.")
-    log.info("JARVIS shutdown complete.")
+    print("\n[Covemind] Systems offline. Goodbye.")
+    log.info("Covemind shutdown complete.")
 
 
 if __name__ == "__main__":

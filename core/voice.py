@@ -1,5 +1,5 @@
 """
-JARVIS Voice Interface (Phase 1 V2 Refactored)
+Covemind Voice Interface (Phase 1 V2 Refactored)
 Handles streaming speech-to-text (STT), text-to-speech (TTS), and wake word detection.
 
 Upgrades:
@@ -211,7 +211,7 @@ class VoiceInterface:
                 print("\n[🎙️ Continuous Voice Mode active (wake-word-free): Listening directly for speech...]")
                 return True
             # Fallback if Porcupine isn't setup - wait for PTT only
-            print(f"\n[🎙️ JARVIS is sleeping... Press {self.ptt_hotkey.upper()} to wake]")
+            print(f"\n[🎙️ Covemind is sleeping... Press {self.ptt_hotkey.upper()} to wake]")
             t_start = time.perf_counter()
             while True:
                 if self.has_keyboard:
@@ -247,7 +247,7 @@ class VoiceInterface:
                         pass
                     self.pa = pyaudio.PyAudio()
                     audio_stream = self.pa.open(**stream_kwargs)
-                print(f"\n[🎙️ JARVIS is sleeping... Say '{self.wake_words[0]}' or press {self.ptt_hotkey.upper()} to wake]")
+                print(f"\n[🎙️ Covemind is sleeping... Say '{self.wake_words[0]}' or press {self.ptt_hotkey.upper()} to wake]")
 
                 import keyboard
                 while True:
@@ -316,7 +316,7 @@ class VoiceInterface:
         stream = None
         
         import keyboard
-        print("\n[🎙️ JARVIS is listening... Speak now]")
+        print("\n[🎙️ Covemind is listening... Speak now]")
         
         dev_idx = self._get_best_input_device_index()
         try:
@@ -459,7 +459,7 @@ class VoiceInterface:
     def _speak_windows_sapi(self, text: str) -> bool:
         """
         Fast, zero-dependency Windows SAPI5 (pyttsx3 / PowerShell System.Speech) fallback.
-        Ensures JARVIS always speaks clearly through PC speakers even if cloud TTS, pydub, or mpv fails.
+        Ensures Covemind always speaks clearly through PC speakers even if cloud TTS, pydub, or mpv fails.
         """
         if not text or not str(text).strip():
             return False
@@ -732,7 +732,7 @@ class VoiceInterface:
     async def _play_sentence_audio(self, sentence: str, voice: str, interrupt_event):
         if not sentence:
             return
-        print(f"JARVIS: {sentence}")
+        print(f"Covemind: {sentence}")
         
         audio_data = bytearray()
         try:

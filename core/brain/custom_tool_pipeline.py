@@ -1,5 +1,5 @@
 """
-JARVIS Brain — Custom Tool Quarantine & Validation Pipeline
+Covemind Brain — Custom Tool Quarantine & Validation Pipeline
 Guarantees that newly generated or loaded tools undergo rigorous multi-stage validation:
 GENERATE → WRITE TO QUARANTINE → AST/SYNTAX VALIDATION → COMPILE → STATIC SAFETY CHECKS → TOOL CONTRACT VALIDATION → ONLY THEN REGISTER.
 """
@@ -524,7 +524,7 @@ def dry_run_synthetic_execution(
         return False, f"Dry-run compilation error: {comp_err}", None
 
     # 3. Execute in a separate, isolated interpreter with a hard timeout.
-    #    LLM-written code must never run inside the JARVIS process: an infinite loop would hang
+    #    LLM-written code must never run inside the Covemind process: an infinite loop would hang
     #    it and any validator bypass would get full access to its memory and credentials.
     payload = json.dumps({
         "source": source_code,

@@ -1,4 +1,4 @@
-# PyInstaller spec for the JARVIS backend. Build with:  python scripts\build_installer.py
+# PyInstaller spec for the Covemind backend. Build with:  python scripts\build_installer.py
 # (or: pyinstaller packaging\jarvis_backend.spec --noconfirm --distpath packaging\dist --workpath packaging\build)
 import os
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
@@ -34,6 +34,6 @@ a = Analysis(
     noarchive=False,
 )
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="jarvis-backend", console=True,  # Electron spawns it hidden (windowsHide)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="covemind-backend", console=True,  # Electron spawns it hidden (windowsHide)
           icon=os.path.join(ROOT, "desktop", "assets", "icon.ico"))
-coll = COLLECT(exe, a.binaries, a.datas, name="jarvis-backend")
+coll = COLLECT(exe, a.binaries, a.datas, name="covemind-backend")

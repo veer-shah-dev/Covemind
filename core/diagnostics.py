@@ -1,5 +1,5 @@
 """
-JARVIS — Support diagnostics and opt-in crash reporting.
+Covemind — Support diagnostics and opt-in crash reporting.
 
 * build_diagnostics_zip(): a support bundle the user can export from Settings. Contains system
   info, non-secret settings, which keys are configured (yes/no only), provider health, recent
@@ -64,7 +64,7 @@ def build_diagnostics_zip(provider_health: Optional[dict] = None) -> bytes:
         z.writestr("activity.json", json.dumps(recent(200), indent=2, default=str))
         for name in ("jarvis.log", "error.log"):
             z.writestr(f"logs/{name}", _tail(logs_dir() / name))
-        z.writestr("README.txt", "JARVIS diagnostics. Contains no API keys, memories, conversations or "
+        z.writestr("README.txt", "Covemind diagnostics. Contains no API keys, memories, conversations or "
                                  "file contents. Log lines are scanned and credentials are redacted.\n")
     return buf.getvalue()
 

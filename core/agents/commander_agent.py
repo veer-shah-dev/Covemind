@@ -1,5 +1,5 @@
 """
-JARVIS — Commander Agent
+Covemind — Commander Agent
 The top-level orchestrator that receives user input, classifies intent,
 and routes to the appropriate specialist agent or brain module.
 """

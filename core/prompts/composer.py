@@ -1,5 +1,5 @@
 """
-JARVIS — Dynamic Prompt Composer
+Covemind — Dynamic Prompt Composer
 Assembles system prompts from modular layers based on the current context.
 Replaces the monolithic system_prompt.py with intelligent, context-aware composition.
 """
@@ -81,7 +81,7 @@ class PromptComposer:
             layers.append(MEMORY_PROMPT)
             
             # Developer-only: inject the repository's "Project Brain" notes (brain/*.md).
-            # These are notes about building JARVIS, not about the user, and MemoryAgent appends
+            # These are notes about building Covemind, not about the user, and MemoryAgent appends
             # LLM-written text to some of them, so they stay out of end-user prompts unless a
             # developer opts in with JARVIS_INCLUDE_PROJECT_BRAIN=1.
             import os

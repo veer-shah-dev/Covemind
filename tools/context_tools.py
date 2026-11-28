@@ -1,5 +1,5 @@
 """
-JARVIS — Active Window & Screen Context Tools
+Covemind — Active Window & Screen Context Tools
 Provides foreground window inspection, active application tracking, clipboard capture,
 and on-screen OCR text recognition for vision-grounded screen assistance.
 """

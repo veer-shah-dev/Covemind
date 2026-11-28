@@ -1,5 +1,5 @@
 """
-Build the JARVIS Windows installer in one command:
+Build the Covemind Windows installer in one command:
 
     venv\\Scripts\\python.exe scripts\\build_installer.py            # full installer (desktop\\release\\*.exe)
     venv\\Scripts\\python.exe scripts\\build_installer.py --dir      # unpacked app only (faster, for testing)
@@ -41,7 +41,7 @@ def build_backend() -> Path:
     shutil.rmtree(PACKAGING / "build", ignore_errors=True)
     run([sys.executable, "-m", "PyInstaller", str(PACKAGING / "jarvis_backend.spec"), "--noconfirm",
          "--distpath", str(PACKAGING / "dist"), "--workpath", str(PACKAGING / "build")], ROOT)
-    exe = PACKAGING / "dist" / "jarvis-backend" / "jarvis-backend.exe"
+    exe = PACKAGING / "dist" / "covemind-backend" / "covemind-backend.exe"
     if not exe.exists():
         raise SystemExit(f"Backend build failed: {exe} not found")
     size_mb = sum(f.stat().st_size for f in exe.parent.rglob("*") if f.is_file()) / 1e6

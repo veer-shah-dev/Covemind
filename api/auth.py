@@ -1,5 +1,5 @@
 """
-JARVIS API — JWT Authentication Middleware
+Covemind API — JWT Authentication Middleware
 Provides:
   - Token generation on successful PIN authentication
   - FastAPI dependency for protected route enforcement

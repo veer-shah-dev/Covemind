@@ -1,5 +1,5 @@
 """
-JARVIS Brain — Tool Router
+Covemind Brain — Tool Router
 Structured tool calling hub with schemas, permission checks,
 execution validation, and dynamic tool discovery.
 """

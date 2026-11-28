@@ -100,7 +100,7 @@ def test_smart_email_signer_name_from_user_preferences(tmp_path, monkeypatch):
 
 
 def test_smart_email_fallback_signer_when_preferences_missing(monkeypatch):
-    """Verifies fallback signer name 'JARVIS User' when user_preferences.json is unavailable."""
+    """Verifies fallback signer name 'Covemind User' when user_preferences.json is unavailable."""
     # Point to non-existent path
     monkeypatch.setattr(everyday_tools, "user_preferences_file", lambda: PROJECT_ROOT / "non_existent_prefs.json")
 
@@ -112,7 +112,7 @@ def test_smart_email_fallback_signer_when_preferences_missing(monkeypatch):
     )
 
     assert res["success"] is True
-    assert "Best regards,\nJARVIS User" in res["body"]
+    assert "Best regards,\nCovemind User" in res["body"]
 
 
 # ─── 3. Recipient Display & Topic Extraction Variations ───────────────────────

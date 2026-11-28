@@ -1,5 +1,5 @@
 """
-JARVIS Brain — Central Assistant Orchestrator (Phase 3.5 Hardened)
+Covemind Brain — Central Assistant Orchestrator (Phase 3.5 Hardened)
 Coordinates all capabilities into a single, cohesive personal assistant agent.
 
 Unified Lifecycle:
@@ -635,7 +635,7 @@ class AssistantOrchestrator:
 
         tools_prompt_text = "\n".join(available_tools)
 
-        prompt = f"""You are the planning engine of the JARVIS personal assistant.
+        prompt = f"""You are the planning engine of the Covemind personal assistant.
 Decompose the user request into an optimal sequence of executable steps (DAG).
 Use ONLY tool names from the AVAILABLE TOOLS list below. Do NOT invent tools.
 
@@ -1652,7 +1652,7 @@ JSON:"""
         if self.reasoning:
             outputs_summary = "\n".join([f"- {k}: {str(v)[:1500]}" for k, v in step_outputs.items()])
             prompt = (
-                f"You are JARVIS, an AI personal assistant.\n"
+                f"You are Covemind, an AI personal assistant.\n"
                 f"User asked: {user_request}\n"
                 f"You executed the following task plan successfully:\n{outputs_summary}\n\n"
                 "Respond to the user with a helpful, natural, and accurate summary of the results."

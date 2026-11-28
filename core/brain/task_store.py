@@ -1,5 +1,5 @@
 """
-JARVIS Brain — Task History Persistence Store
+Covemind Brain — Task History Persistence Store
 Safely persists task lifecycle records across application restarts without secret exposure.
 """
 
@@ -19,7 +19,7 @@ class TaskStore:
 
     def __init__(self, storage_path: Optional[str] = None):
         from core.paths import task_history_file
-        # Anchored to the JARVIS data directory, not the current working directory.
+        # Anchored to the Covemind data directory, not the current working directory.
         self.storage_path = Path(storage_path) if storage_path else task_history_file()
         self._lock = threading.Lock()
         self._ensure_storage()

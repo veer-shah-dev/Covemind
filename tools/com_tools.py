@@ -1,5 +1,5 @@
 """
-JARVIS Native COM Automation Tools (Phase 1)
+Covemind Native COM Automation Tools (Phase 1)
 Direct programmatic automation for Windows applications (Excel, Word, Shell) via COM.
 
 Inspired by microsoft/UFO:

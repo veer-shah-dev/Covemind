@@ -1,5 +1,5 @@
 """
-JARVIS Brain — Intent Classifier
+Covemind Brain — Intent Classifier
 Lightweight local intent classifier that intercepts simple commands
 and executes them locally for zero-latency response.
 
@@ -44,7 +44,7 @@ class IntentClassifier:
         "please", "can you", "could you", "would you", "will you",
         "hey", "yo", "just", "go ahead and", "go and",
         "the", "a", "an", "my", "for me", "now",
-        "jarvis", "hey jarvis",
+        "jarvis", "hey jarvis", "covemind", "hey covemind",
     ]
 
     def __init__(self):

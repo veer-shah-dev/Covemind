@@ -1,5 +1,5 @@
 """
-JARVIS System Tools
+Covemind System Tools
 Provides system command execution with integrated security checks.
 
 Uses the SecurityGuard from core.security for risk assessment
@@ -57,7 +57,7 @@ def schedule_task(task_description: str, delay_minutes: float = 60.0) -> str:
     Schedule an autonomous task to run in the background after a specified delay in minutes.
 
     Args:
-        task_description: The goal or prompt for JARVIS to execute (e.g., 'Take a screenshot and summarize system vitals').
+        task_description: The goal or prompt for Covemind to execute (e.g., 'Take a screenshot and summarize system vitals').
         delay_minutes: How many minutes from now to run the task (e.g. 5, 60, 300 for 5 hours).
     """
     try:

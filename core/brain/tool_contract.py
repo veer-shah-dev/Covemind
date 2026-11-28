@@ -1,5 +1,5 @@
 """
-JARVIS Brain — Tool Contract
+Covemind Brain — Tool Contract
 Defines the canonical, strongly typed contract for all tools.
 Ensures every tool declares its schema, risk, confirmation, timeout, and reversibility.
 """

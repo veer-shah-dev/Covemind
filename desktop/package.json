@@ -1,5 +1,5 @@
 {
-  "name": "jarvis-desktop",
+  "name": "covemind-desktop",
   "private": true,
   "version": "0.9.0",
   "type": "module",
@@ -35,12 +35,13 @@
     "vite": "^4.4.5",
     "wait-on": "^7.0.1"
   },
-  "productName": "JARVIS",
-  "description": "JARVIS personal AI assistant",
-  "author": "JARVIS",
+  "productName": "Covemind",
+  "description": "Covemind - a private personal AI assistant for Windows",
+  "author": "veer-shah-dev",
+  "license": "MIT",
   "build": {
-    "appId": "com.jarvis.assistant",
-    "productName": "JARVIS",
+    "appId": "app.covemind.desktop",
+    "productName": "Covemind",
     "directories": {
       "buildResources": "assets",
       "output": "release"
@@ -53,7 +54,7 @@
     ],
     "extraResources": [
       {
-        "from": "../packaging/dist/jarvis-backend",
+        "from": "../packaging/dist/covemind-backend",
         "to": "backend",
         "filter": [
           "**/*"
@@ -71,14 +72,14 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "shortcutName": "JARVIS",
+      "shortcutName": "Covemind",
       "deleteAppDataOnUninstall": false
     },
     "publish": [
       {
         "provider": "github",
-        "owner": "veer-21",
-        "repo": "Jarvis"
+        "owner": "veer-shah-dev",
+        "repo": "Covemind"
       }
     ]
   }

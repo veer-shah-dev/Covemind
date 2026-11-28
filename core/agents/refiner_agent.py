@@ -1,5 +1,5 @@
 """
-JARVIS Refiner Agent (Refiner 2.0)
+Covemind Refiner Agent (Refiner 2.0)
 Analyzes recent memory to detect repetitive multi-step tasks, synthesizes
 clean Python tools with @jarvis_tool decorators, validates them via AST safety
 and synthetic dry-runs, and hot-reloads them directly into ToolRouter.
@@ -26,7 +26,7 @@ def refiner_synthesize_custom_tool(
     quarantine_dir: Optional[Path] = None,
 ) -> dict[str, Any]:
     """
-    Synthesizes, validates, and hot-reloads a new custom tool into JARVIS ToolRouter.
+    Synthesizes, validates, and hot-reloads a new custom tool into Covemind ToolRouter.
     Executes quarantine AST safety analysis, dry-run synthetic execution, and live promotion.
     """
     from core.brain.custom_tool_pipeline import process_and_register_generated_tool, validate_ast_safety
@@ -35,7 +35,7 @@ def refiner_synthesize_custom_tool(
     if not code_to_use or not code_to_use.strip():
         if brain and hasattr(brain, "reasoning"):
             prompt = f"""
-You are the JARVIS Refiner 2.0 Autonomous Tool Synthesizer.
+You are the Covemind Refiner 2.0 Autonomous Tool Synthesizer.
 Synthesize a single clean, safe Python tool function to achieve:
 "{task_description}"
 
@@ -176,7 +176,7 @@ class RefinerAgent(BaseAgent):
         log_text = "\n".join([f"- {r['content']}" for r in results])
 
         prompt = f"""
-You are the JARVIS Refiner 2.0 Agent. Your goal is to write a single Python function that automates a repetitive calculation, data parsing, or text processing task found in the user's recent execution history.
+You are the Covemind Refiner 2.0 Agent. Your goal is to write a single Python function that automates a repetitive calculation, data parsing, or text processing task found in the user's recent execution history.
 
 Recent Task History:
 {log_text}

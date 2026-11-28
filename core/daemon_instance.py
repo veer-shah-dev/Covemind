@@ -1,5 +1,5 @@
 """
-JARVIS Daemon Instance Provider
+Covemind Daemon Instance Provider
 Ensures a shared singleton instance of ProactiveDaemon is accessible to tools and main entry points.
 """
 

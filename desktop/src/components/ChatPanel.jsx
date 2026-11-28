@@ -48,8 +48,8 @@ export default function ChatPanel({ messages, input, setInput, onSubmit, onVoice
                 ? 'bg-red-500/30 border-red-400 text-red-300 animate-pulse'
                 : 'bg-white/5 hover:bg-cyan-500/20 border-white/10 text-cyan-300'
             }`}
-            title="Speak to JARVIS"
-            aria-label="Speak to JARVIS"
+            title="Speak to Covemind"
+            aria-label="Speak to Covemind"
           >
             <Mic size={18} className={isListening ? 'animate-bounce' : ''} />
           </button>
@@ -57,8 +57,8 @@ export default function ChatPanel({ messages, input, setInput, onSubmit, onVoice
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            aria-label="Message JARVIS"
-            placeholder={pro ? 'Command JARVIS…' : 'Ask JARVIS to organize files, summarize a document, set a reminder, or search the web…'}
+            aria-label="Message Covemind"
+            placeholder={pro ? 'Command Covemind…' : 'Ask Covemind to organize files, summarize a document, set a reminder, or search the web…'}
             className="w-full bg-black/50 border border-white/10 rounded-2xl py-4 pl-6 pr-14 text-white placeholder-gray-500 focus:outline-none focus:border-cyan-400/50 transition-all font-light text-sm"
           />
           <button type="submit" className="absolute right-4 p-2.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300" aria-label="Send">

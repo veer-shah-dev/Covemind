@@ -75,7 +75,7 @@ export default function AudioVisualizer({ status }) {
         />
       </div>
       <span className="text-[9px] tracking-widest text-white/40 uppercase mt-2 font-mono">
-        {status === 'LISTENING' ? 'Vocal Input Active' : status === 'SPEAKING' ? 'JARVIS Responding' : status === 'THINKING' ? 'Cognitive Reasoning' : 'Monitor Idle'}
+        {status === 'LISTENING' ? 'Vocal Input Active' : status === 'SPEAKING' ? 'Covemind Responding' : status === 'THINKING' ? 'Cognitive Reasoning' : 'Monitor Idle'}
       </span>
     </div>
   )

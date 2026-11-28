@@ -1,5 +1,5 @@
 """
-JARVIS Layered Prompt System
+Covemind Layered Prompt System
 Dynamically composes system prompts from focused, modular layers.
 """
 

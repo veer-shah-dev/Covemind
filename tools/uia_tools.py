@@ -1,5 +1,5 @@
 """
-JARVIS Windows UI Automation (UIA) Tools (Phase 1)
+Covemind Windows UI Automation (UIA) Tools (Phase 1)
 Provides programmatic accessibility tree inspection, targeting, and manipulation
 for Windows desktop applications using UI Automation (UIA).
 

@@ -1,5 +1,5 @@
 """
-JARVIS — UI Response Formatting Prompt Layer
+Covemind — UI Response Formatting Prompt Layer
 Loaded for API/UI-facing requests to ensure clean display formatting.
 """
 

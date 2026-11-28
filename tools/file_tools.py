@@ -1,5 +1,5 @@
 """
-JARVIS Enhanced File Tools
+Covemind Enhanced File Tools
 Provides safe, audited file system operations:
   - read_file        : Read any text file
   - write_file       : Write/append to a file
@@ -20,7 +20,7 @@ from core.logger import audit_log, log
 from core.security import guard
 
 # ─── Safety: Restricted Paths ────────────────────────────────────────────────
-# JARVIS will never access or modify these paths without explicit override.
+# Covemind will never access or modify these paths without explicit override.
 RESTRICTED_PATHS: list[str] = [
     os.environ.get("WINDIR", "C:/Windows").lower(),
     "c:/windows",
@@ -58,7 +58,7 @@ _SENSITIVE_PATH_FRAGMENTS = [
     "/appdata/roaming/microsoft/credentials",
     "/appdata/local/microsoft/credentials",
     "/appdata/roaming/microsoft/protect",
-    "/data/security",            # JARVIS' own PIN hash, encryption key and JWT secret
+    "/data/security",            # Covemind' own PIN hash, encryption key and JWT secret
 ]
 _SENSITIVE_FILE_NAMES = {
     ".env", ".netrc", ".pgpass", ".npmrc", ".pypirc", ".git-credentials",
@@ -208,7 +208,7 @@ def safe_delete_file(path: str) -> str:
         return f"Error: '{resolved}' does not exist."
 
     # Always gate deletions — show confirmation prompt
-    print(f"\n⚠️  JARVIS wants to DELETE: {resolved}")
+    print(f"\n⚠️  Covemind wants to DELETE: {resolved}")
     print(f"   Type: {'Directory' if resolved.is_dir() else 'File'}")
     try:
         approval = input("   Confirm deletion? (yes/no): ").strip().lower()

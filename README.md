@@ -1,14 +1,15 @@
-# JARVIS — a private, local-first personal AI assistant for Windows
+# Covemind — a private, local-first personal AI assistant for Windows
 
-JARVIS is a desktop assistant that chats with you, remembers what matters, and helps with
+Covemind is a desktop assistant that chats with you, remembers what matters, and helps with
 everyday computer tasks (reminders, to-dos, files, web lookups, app control) — and **asks
 before it changes anything on your PC**.
 
-> **Status: beta.** Windows 10/11 only. "JARVIS" is a working title; the public product name is
-> still to be chosen (the name is a trademark of Marvel/Disney).
+> **Status: beta.** Windows 10/11 only. Open source under the [MIT licence](LICENSE).
+> Formerly developed under the codename "JARVIS"; you'll still see that name in internal module
+> names and `JARVIS_*` environment variables.
 
-- **Using JARVIS?** Read the [User Guide](USER_GUIDE.md) and the [Privacy Policy](PRIVACY.md).
-- **Releasing JARVIS?** See [docs/RELEASING.md](docs/RELEASING.md).
+- **Using Covemind?** Read the [User Guide](USER_GUIDE.md) and the [Privacy Policy](PRIVACY.md).
+- **Releasing Covemind?** See [docs/RELEASING.md](docs/RELEASING.md).
 
 ---
 
@@ -28,7 +29,7 @@ before it changes anything on your PC**.
 - Anything that writes, deletes, runs code or types into other apps shows a **permission prompt**.
   High-risk actions always ask; low-risk ones can be "always allowed" by you.
 - After reading web content, state-changing actions need confirmation (prompt-injection defence).
-- Secrets (`.env`, SSH keys, browser data, JARVIS' own keys) are never read or searched.
+- Secrets (`.env`, SSH keys, browser data, Covemind' own keys) are never read or searched.
 - API keys live in **Windows Credential Manager**; the memory encryption key is protected with DPAPI.
 - Every action is recorded in the **Activity** panel.
 
@@ -54,16 +55,16 @@ Run it:
 
 AI keys: use the setup wizard / Settings in the app (stored in Credential Manager), or put them in
 `.env` (see [.env.example](.env.example)). Model names are self-healing: if a provider retires a
-model, JARVIS picks a current one and saves it to `settings.json`.
+model, Covemind picks a current one and saves it to `settings.json`.
 
 ### Where data lives
 
 | What | Location |
 |---|---|
-| Memory, tasks, settings, activity, keys (DPAPI) | `%LOCALAPPDATA%\JARVIS` (existing dev installs keep using `<repo>\data`) |
+| Memory, tasks, settings, activity, keys (DPAPI) | `%LOCALAPPDATA%\Covemind` (existing dev installs keep using `<repo>\data`) |
 | Logs | `<data dir>\logs` (dev installs: `<repo>\logs`) |
-| Desktop-app backend log | `%APPDATA%\JARVIS\logs\backend.log` |
-| API keys | Windows Credential Manager → "JARVIS/…" |
+| Desktop-app backend log | `%APPDATA%\Covemind\logs\backend.log` |
+| API keys | Windows Credential Manager → "Covemind/…" |
 
 Override with `JARVIS_DATA_DIR` / `JARVIS_LOG_DIR`.
 
@@ -107,7 +108,7 @@ Opt-in suites: `JARVIS_RUN_DESKTOP_TESTS=1` (launches real apps), `JARVIS_RUN_IN
 
 ```powershell
 uv sync --extra packaging --extra voice
-uv run python scripts/build_installer.py          # -> desktop\release\JARVIS Setup <version>.exe
+uv run python scripts/build_installer.py          # -> desktop\release\Covemind Setup <version>.exe
 ```
 
 The backend is bundled with PyInstaller (no Python needed on users' PCs) and the app is packaged

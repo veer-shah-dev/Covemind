@@ -1,5 +1,5 @@
 """
-JARVIS — Base Agent
+Covemind — Base Agent
 Abstract base class for all specialized agents in the multi-agent system.
 """
 
@@ -110,7 +110,7 @@ class AgentResponse:
 
 class BaseAgent(ABC):
     """
-    Abstract base class for JARVIS agents.
+    Abstract base class for Covemind agents.
     Each agent is a specialized processor that handles specific types of work.
     """
 

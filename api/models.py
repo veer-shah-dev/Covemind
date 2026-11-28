@@ -1,5 +1,5 @@
 """
-JARVIS API — Pydantic Request/Response Models
+Covemind API — Pydantic Request/Response Models
 All API contracts are defined here for type safety and auto-documentation.
 """
 

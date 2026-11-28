@@ -1,5 +1,5 @@
-// ─── JARVIS desktop shell ────────────────────────────────────────────────────
-// Starts the JARVIS backend as a private child process, shows the app window, lives in the
+// ─── Covemind desktop shell ────────────────────────────────────────────────────
+// Starts the Covemind backend as a private child process, shows the app window, lives in the
 // system tray, and shuts the backend down when you quit.
 import { app, BrowserWindow, globalShortcut, ipcMain, Tray, Menu, nativeImage, shell } from 'electron'
 import path from 'path'
@@ -77,7 +77,7 @@ const logsDir = () => path.join(app.getPath('userData'), 'logs')
 // ─── Backend process ─────────────────────────────────────────────────────────
 function backendCommand() {
   if (app.isPackaged) {
-    const exe = path.join(process.resourcesPath, 'backend', 'jarvis-backend.exe')
+    const exe = path.join(process.resourcesPath, 'backend', 'covemind-backend.exe')
     return { cmd: exe, args: [], cwd: path.dirname(exe) }
   }
   const root = path.resolve(__dirname, '..', '..')
@@ -166,7 +166,7 @@ function createWindow() {
     if (!isOwnPage(url)) event.preventDefault()
   })
 
-  // Closing hides to the tray; "Quit JARVIS" in the tray menu really exits.
+  // Closing hides to the tray; "Quit Covemind" in the tray menu really exits.
   mainWindow.on('close', (event) => {
     if (isQuitting) return
     event.preventDefault()
@@ -175,7 +175,7 @@ function createWindow() {
       shownTrayHint = true
       tray.displayBalloon({
         iconType: 'info',
-        title: 'JARVIS is still running',
+        title: 'Covemind is still running',
         content: `Open it again from the tray icon or with ${HOTKEY.replace('CommandOrControl', 'Ctrl')}.`,
       })
     }
@@ -202,14 +202,14 @@ function quitApp() {
 
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(iconPath()).resize({ width: 16, height: 16 }))
-  tray.setToolTip('JARVIS')
+  tray.setToolTip('Covemind')
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Open JARVIS', click: showWindow },
+      { label: 'Open Covemind', click: showWindow },
       { label: `Show / hide  (${HOTKEY.replace('CommandOrControl', 'Ctrl')})`, click: toggleWindow },
       { type: 'separator' },
       { label: 'Open logs folder', click: () => shell.openPath(logsDir()) },
-      { label: 'Quit JARVIS', click: quitApp },
+      { label: 'Quit Covemind', click: quitApp },
     ])
   )
   tray.on('click', toggleWindow)

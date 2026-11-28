@@ -1,6 +1,6 @@
 """
-JARVIS FastAPI Backend Server
-Full REST + WebSocket API for the JARVIS AI Operating System.
+Covemind FastAPI Backend Server
+Full REST + WebSocket API for the Covemind AI Operating System.
 
 Endpoints:
   POST   /auth/login            — Authenticate with PIN, receive JWT
@@ -93,7 +93,7 @@ def set_server_voice_interface(voice_interface):
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     global _brain, _memory, _START_TIME
     _START_TIME = time.time()
-    log.info("JARVIS API starting up...")
+    log.info("Covemind API starting up...")
 
     from dotenv import load_dotenv
     load_dotenv()
@@ -195,13 +195,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Shutdown
     if _voice_mgr:
         _voice_mgr.stop()
-    log.info("JARVIS API shutting down.")
+    log.info("Covemind API shutting down.")
 
 
 # ─── App ─────────────────────────────────────────────────────────────────────
 app = FastAPI(
-    title       = "JARVIS AI Operating System API",
-    description = "Production API for the JARVIS personal AI OS",
+    title       = "Covemind AI Operating System API",
+    description = "Production API for the Covemind personal AI OS",
     version     = "2.0.0",
     lifespan    = lifespan,
     docs_url    = "/docs",
@@ -281,7 +281,7 @@ async def login(body: AuthRequest):
     return AuthResponse(
         access_token=token,
         expires_in=expires,
-        message="Authentication successful. JARVIS systems unlocked.",
+        message="Authentication successful. Covemind systems unlocked.",
     )
 
 
@@ -338,7 +338,7 @@ def _extract_auth_session(auth: Any) -> str:
 
 @app.post("/chat", response_model=ChatResponse, tags=["Chat"])
 async def chat(body: ChatRequest, auth: AuthRequired):
-    """Send a message and receive JARVIS's response (non-streaming)."""
+    """Send a message and receive Covemind's response (non-streaming)."""
     brain = _get_brain()
     try:
         caller_user = _extract_auth_user(auth)
@@ -368,7 +368,7 @@ async def chat(body: ChatRequest, auth: AuthRequired):
 
 @app.post("/chat/stream", tags=["Chat"])
 async def chat_stream(body: ChatRequest, auth: AuthRequired):
-    """Stream JARVIS's response token-by-token via Server-Sent Events."""
+    """Stream Covemind's response token-by-token via Server-Sent Events."""
     brain = _get_brain()
     caller_user = _extract_auth_user(auth)
     session_id = _extract_auth_session(auth)
@@ -755,7 +755,7 @@ async def clear_history(auth: AuthRequired):
 
 @app.post("/task", response_model=TaskResponse, tags=["Tasks"])
 async def execute_task(body: TaskRequest, auth: AuthRequired):
-    """Submit an autonomous multi-step task for JARVIS to plan and execute."""
+    """Submit an autonomous multi-step task for Covemind to plan and execute."""
     brain = _get_brain()
     caller_user = _extract_auth_user(auth)
     session_id = _extract_auth_session(auth)
@@ -1246,11 +1246,11 @@ async def get_status(auth: AuthRequired):
 
 @app.get("/", tags=["System"])
 async def root():
-    """Serve the JARVIS app UI (or a build hint when the UI has not been built yet)."""
+    """Serve the Covemind app UI (or a build hint when the UI has not been built yet)."""
     if _UI_DIST is not None:
         return FileResponse(_UI_DIST / "index.html", media_type="text/html")
     return {
-        "name": "JARVIS",
+        "name": "Covemind",
         "status": "online",
         "ui": "not built - run: cd desktop && npm install && npm run build",
         "docs": "/docs",
@@ -1381,7 +1381,7 @@ async def local_login(body: LocalAuthRequest):
 
 @app.get("/activity", tags=["Activity"])
 async def get_activity(auth: AuthRequired, limit: int = 100):
-    """What JARVIS did on this computer: tool runs, blocked actions, permission decisions."""
+    """What Covemind did on this computer: tool runs, blocked actions, permission decisions."""
     from core.activity import recent
     return {"entries": recent(max(1, min(limit, 500)))}
 
@@ -1490,7 +1490,7 @@ async def put_settings_route(body: dict, auth: AuthRequired):
         updated = update_settings(body)
     except ValidationError as e:
         raise HTTPException(status_code=422, detail=e.errors(include_url=False, include_context=False))
-    return {"settings": updated.model_dump(), "note": "Restart JARVIS to apply provider or model changes."}
+    return {"settings": updated.model_dump(), "note": "Restart Covemind to apply provider or model changes."}
 
 
 @app.put("/settings/secrets", tags=["Settings"])
@@ -1503,7 +1503,7 @@ async def put_secret_route(body: SecretUpdateRequest, auth: AuthRequired):
     if backend is None:
         raise HTTPException(status_code=503, detail="No credential vault is available on this system.")
     audit_log.info({"event": "SECRET_UPDATED", "name": body.name, "backend": backend, "timestamp": _ts()})
-    return {"stored": True, "backend": backend, "note": "Restart JARVIS to use the new key."}
+    return {"stored": True, "backend": backend, "note": "Restart Covemind to use the new key."}
 
 
 @app.delete("/settings/secrets/{name}", tags=["Settings"])

@@ -29,7 +29,60 @@ def test_fresh_install_uses_local_appdata(monkeypatch, tmp_path):
     monkeypatch.setattr(paths, "_LEGACY_DATA_DIR", tmp_path / "no-legacy-data")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "LocalAppData"))
     if os.name == "nt":
-        assert paths.data_dir() == tmp_path / "LocalAppData" / "JARVIS"
+        assert paths.data_dir() == tmp_path / "LocalAppData" / "Covemind"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows data folder layout")
+def test_install_from_before_rename_keeps_its_data_folder(monkeypatch, tmp_path):
+    monkeypatch.delenv("JARVIS_DATA_DIR", raising=False)
+    monkeypatch.setattr(paths, "_LEGACY_DATA_DIR", tmp_path / "no-legacy-data")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "LocalAppData"))
+    old = tmp_path / "LocalAppData" / "JARVIS"
+    old.mkdir(parents=True)
+    assert paths.data_dir() == old
+    # Once the new folder exists it wins.
+    (tmp_path / "LocalAppData" / "Covemind").mkdir()
+    assert paths.data_dir() == tmp_path / "LocalAppData" / "Covemind"
+
+
+def test_secret_saved_under_old_name_is_migrated(monkeypatch):
+    from core import secrets_store
+
+    store = {}
+
+    class FakeError(Exception):
+        pass
+
+    class FakeCred:
+        CRED_TYPE_GENERIC = 1
+        CRED_PERSIST_LOCAL_MACHINE = 2
+
+        @staticmethod
+        def CredRead(target, _type):
+            if target not in store:
+                raise FakeError(target)
+            return {"CredentialBlob": store[target].encode("utf-16-le")}
+
+        @staticmethod
+        def CredWrite(cred, _flags):
+            store[cred["TargetName"]] = cred["CredentialBlob"]
+
+        @staticmethod
+        def CredDelete(target, _type):
+            del store[target]
+
+    class FakePywintypes:
+        error = FakeError
+
+    monkeypatch.setattr(secrets_store, "win32cred", FakeCred, raising=False)
+    monkeypatch.setattr(secrets_store, "pywintypes", FakePywintypes, raising=False)
+    monkeypatch.setattr(secrets_store, "backend_name", lambda: "wincred")
+    store["JARVIS/TEST_KEY"] = "synthetic-value"
+
+    assert secrets_store.get_secret("TEST_KEY") == "synthetic-value"
+    assert store == {"Covemind/TEST_KEY": "synthetic-value"}
+    assert secrets_store.delete_secret("TEST_KEY") is True
+    assert store == {}
 
 
 def test_no_hard_coded_install_paths_in_runtime_code():

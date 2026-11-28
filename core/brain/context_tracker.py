@@ -1,5 +1,5 @@
 """
-JARVIS Brain — Context & Follow-Up Tracker
+Covemind Brain — Context & Follow-Up Tracker
 Tracks referential context across dialogue turns:
 - Candidate entity lists (e.g. search hits: "the second one", "that file")
 - In-flight active task references

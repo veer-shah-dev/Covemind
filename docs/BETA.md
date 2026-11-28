@@ -1,10 +1,10 @@
 # Beta tester guide
 
-Thank you for helping test JARVIS (working name — the public name will change before launch).
+Thank you for helping test Covemind.
 This guide takes about 5 minutes to read. Testing takes as long as you like; 20–30 minutes over
 a few days is perfect.
 
-## What JARVIS is
+## What Covemind is
 
 A personal assistant for Windows that runs on your own PC. It can chat, set reminders, keep notes
 and to-dos, search the web, find and organise files, and open apps. It **asks before it does
@@ -22,12 +22,12 @@ so you don't have to repeat yourself.
 
 ## Installing
 
-1. Download `JARVIS Setup <version>.exe` from the link you were sent.
+1. Download `Covemind Setup <version>.exe` from the link you were sent.
 2. Windows may show **"Windows protected your PC"**. That's because the beta is not code-signed
    yet. Click **More info → Run anyway**. (If you'd rather not, that's fine — just tell us.)
 3. Follow the setup wizard: your name → choose your AI and press **Test** → folders → optional voice.
 
-To uninstall: **Settings → Apps → JARVIS → Uninstall**. Your data in `%LOCALAPPDATA%\JARVIS` is kept so a reinstall remembers you; delete that folder to remove everything.
+To uninstall: **Settings → Apps → Covemind → Uninstall**. Your data in `%LOCALAPPDATA%\Covemind` is kept so a reinstall remembers you; delete that folder to remove everything.
 
 ## What to try (pick any)
 
@@ -61,7 +61,7 @@ No GitHub account? Reply to the message you got the invite from — that works t
 
 ## Privacy during the beta
 
-- Everything (memory, notes, settings) stays on your PC in `%LOCALAPPDATA%\JARVIS`.
+- Everything (memory, notes, settings) stays on your PC in `%LOCALAPPDATA%\Covemind`.
 - Your messages go **only** to the AI provider you chose (Google, Groq, OpenAI, OpenRouter) — or
   nowhere at all if you use Local AI.
 - Crash reports are **off** unless you switch them on in Settings.

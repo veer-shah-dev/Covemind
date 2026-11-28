@@ -1,5 +1,5 @@
 """
-JARVIS memory maintenance (safe by default: reports only, changes nothing without --apply).
+Covemind memory maintenance (safe by default: reports only, changes nothing without --apply).
 
 Background: earlier versions of the test suite ran against the real data folder. They left
 test records in the memory stores and one test deleted the ChromaDB collection on every run.

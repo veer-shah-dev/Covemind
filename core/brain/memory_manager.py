@@ -1,5 +1,5 @@
 """
-JARVIS Brain — Memory Manager
+Covemind Brain — Memory Manager
 Interface layer between the Brain and the JarvisMemory system.
 Handles context-aware retrieval, working memory, and memory prioritization.
 """

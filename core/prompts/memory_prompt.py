@@ -1,12 +1,12 @@
 """
-JARVIS — Memory System Prompt Layer
+Covemind — Memory System Prompt Layer
 Loaded when memory context is injected into the conversation.
 """
 
 MEMORY_PROMPT = """MEMORY AWARENESS:
 
 You have access to a persistent memory system. Relevant memories from past interactions
-are provided in [JARVIS MEMORY] blocks above.
+are provided in [Covemind MEMORY] blocks above.
 
 MEMORY USAGE RULES:
 1. Use recalled memories to personalize responses and avoid asking repeated questions

@@ -1,5 +1,5 @@
 """
-JARVIS Everyday Tools Suite (Phase 4.1)
+Covemind Everyday Tools Suite (Phase 4.1)
 Consumer-friendly tools for everyday Windows users:
 - smart_organize_folder: Automated smart downloads/desktop decluttering with undo
 - undo_folder_organization: 1-click restore from undo manifest
@@ -344,7 +344,7 @@ def _trigger_reminder_action(reminder_id: str, title: str, message: str) -> None
 
     # 1. Desktop notification (Windows toast; message-box fallback) via the OS adapter
     from core.os_adapter import show_notification
-    show_notification(title, message, app_id="JARVIS", fallback_dialog=True)
+    show_notification(title, message, app_id="Covemind", fallback_dialog=True)
 
     # 2. WebSocket event broadcast
     try:
@@ -1177,7 +1177,7 @@ def compose_and_launch_message(
 
     if not clean_body or is_command:
         # 1. Read user_name from user_preferences.json if available
-        signer_name = "JARVIS User"
+        signer_name = "Covemind User"
         prefs_file = user_preferences_file()
         if prefs_file.exists():
             try:

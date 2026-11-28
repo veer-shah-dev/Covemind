@@ -1,8 +1,8 @@
 """
-Entry point of the packaged JARVIS backend (jarvis-backend.exe).
+Entry point of the packaged Covemind backend (covemind-backend.exe).
 
 The desktop app starts this process, passes JARVIS_LOCAL_TOKEN in the environment and talks to
-it on 127.0.0.1:7799. Data lives in %LOCALAPPDATA%\JARVIS (see core/paths.py).
+it on 127.0.0.1:7799. Data lives in %LOCALAPPDATA%\Covemind (see core/paths.py).
 """
 
 import multiprocessing

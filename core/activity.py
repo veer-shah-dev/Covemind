@@ -1,7 +1,7 @@
 """
-JARVIS — Activity journal
+Covemind — Activity journal
 
-A plain, user-facing record of what JARVIS did on this computer (tools run, actions blocked,
+A plain, user-facing record of what Covemind did on this computer (tools run, actions blocked,
 permissions granted or denied). Shown in the app's Activity panel so people can see and
 trust what the assistant is doing. Stored as JSON lines in the data directory, with
 arguments masked; the file is trimmed to the most recent entries.

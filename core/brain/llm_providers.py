@@ -1,5 +1,5 @@
 """
-JARVIS — LLM provider plumbing
+Covemind — LLM provider plumbing
 
 * ``OpenAICompatibleClient`` — a small httpx client for any OpenAI-compatible
   ``/chat/completions`` endpoint (OpenAI, Groq, OpenRouter, Ollama). It mirrors the

@@ -1,5 +1,5 @@
 """
-JARVIS Proactive System Daemon
+Covemind Proactive System Daemon
 Continuously runs in the background to monitor system health, detect anomalies,
 and deliver proactive notifications or briefings without waiting for user commands.
 """
@@ -134,7 +134,7 @@ class ProactiveDaemon:
         if metrics.power_plugged is False and metrics.battery_percent is not None:
             if metrics.battery_percent < 20.0:
                 if now - self._last_alert_time.get("battery_low", 0) > cooldown:
-                    self._alert(f"⚠️ Battery is low ({metrics.battery_percent:.0f}%). Switching JARVIS to Power Saver mode.")
+                    self._alert(f"⚠️ Battery is low ({metrics.battery_percent:.0f}%). Switching Covemind to Power Saver mode.")
                     self._last_alert_time["battery_low"] = now
 
         # Run ambient scan (folder declutter & clipboard intelligence)
@@ -259,9 +259,9 @@ class ProactiveDaemon:
             ram = psutil.virtual_memory().percent
             disk = psutil.disk_usage("C:\\").percent
             date_str = datetime.now().strftime("%A, %B %d")
-            return f"Good morning, sir. Today is {date_str}. All JARVIS core systems are operating normally. CPU is at {cpu}%, RAM at {ram}%, and Disk at {disk}%."
+            return f"Good morning, sir. Today is {date_str}. All Covemind core systems are operating normally. CPU is at {cpu}%, RAM at {ram}%, and Disk at {disk}%."
         except Exception:
-            return "Good morning, sir. All JARVIS core subsystems are online and operational."
+            return "Good morning, sir. All Covemind core subsystems are online and operational."
 
     def _alert(self, message: str) -> None:
         """Dispatch notification to console, voice, or registered callback."""
@@ -272,4 +272,4 @@ class ProactiveDaemon:
             except Exception as e:
                 error_log.error(f"[ProactiveDaemon] Failed to dispatch notification: {e}")
         else:
-            print(f"\n[JARVIS Proactive Alert] 🔔 {message}\n")
+            print(f"\n[Covemind Proactive Alert] 🔔 {message}\n")

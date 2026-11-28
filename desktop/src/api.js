@@ -1,4 +1,4 @@
-// ─── JARVIS backend client ───────────────────────────────────────────────────
+// ─── Covemind backend client ───────────────────────────────────────────────────
 // One place for the backend address, authentication and the live WebSocket.
 // In the desktop app the Electron preload injects `window.jarvis` (backend URL and a
 // per-launch local token); in a browser the UI is served by the backend itself.
@@ -8,7 +8,7 @@ const DEFAULT_BASE = 'http://127.0.0.1:7799'
 export function apiBase() {
   const injected = typeof window !== 'undefined' && window.jarvis && window.jarvis.apiBase
   if (injected) return injected
-  // Served by the JARVIS backend itself (any port except the Vite dev server's 3000)
+  // Served by the Covemind backend itself (any port except the Vite dev server's 3000)
   if (typeof window !== 'undefined' && window.location.protocol.startsWith('http') && window.location.port !== '3000') {
     return window.location.origin
   }
@@ -46,7 +46,7 @@ export async function api(path, { method = 'GET', body, token, signal } = {}) {
       signal,
     })
   } catch (e) {
-    throw new ApiError(0, 'JARVIS is not reachable. It may still be starting up.')
+    throw new ApiError(0, 'Covemind is not reachable. It may still be starting up.')
   }
   let data = null
   try {

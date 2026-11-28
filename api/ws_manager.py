@@ -1,5 +1,5 @@
 """
-JARVIS API — WebSocket Manager (Phase 3.6 Hardened)
+Covemind API — WebSocket Manager (Phase 3.6 Hardened)
 Thread-safe WebSocket broadcasting, authenticated session management,
 and real-time task interruption routing.
 """

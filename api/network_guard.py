@@ -1,7 +1,7 @@
 """
-JARVIS API — Network Guard (ASGI middleware)
+Covemind API — Network Guard (ASGI middleware)
 
-The JARVIS API can run shell commands, read files and drive the desktop, so it must
+The Covemind API can run shell commands, read files and drive the desktop, so it must
 only ever be reachable by the owner's own UI on this machine. This middleware enforces,
 for BOTH HTTP and WebSocket traffic (CORS does not apply to WebSockets):
 
