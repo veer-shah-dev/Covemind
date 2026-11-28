@@ -1,0 +1,61 @@
+name: Something went wrong
+description: The app crashed, gave a wrong answer, did the wrong thing, or would not start.
+labels: ["bug", "beta"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing! Please **never paste API keys, passwords or private messages** here.
+        If you can, attach the diagnostics file from **Settings → Privacy & support → Export diagnostics**
+        (it contains no keys and no messages).
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you ask or do?
+      placeholder: e.g. I typed "remind me to call mum at 6pm"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Screenshots help a lot. Blur anything private first.
+    validations:
+      required: true
+  - type: dropdown
+    id: ai
+    attributes:
+      label: Which AI were you using?
+      options:
+        - Google Gemini (own key)
+        - Groq (own key)
+        - OpenAI (own key)
+        - OpenRouter (own key)
+        - Local AI (Ollama)
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Shown in Settings, or in the installer file name (e.g. 0.9.0).
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: e.g. Windows 11 23H2
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: Does it happen every time?
+      options:
+        - Every time
+        - Sometimes
+        - Only once

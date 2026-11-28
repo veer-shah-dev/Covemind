@@ -1,0 +1,33 @@
+name: Idea or feedback
+description: Something confusing, missing, slow, or that you loved.
+labels: ["feedback", "beta"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of feedback?
+      options:
+        - Confusing or hard to use
+        - Missing feature
+        - Too slow
+        - Worried about privacy or safety
+        - I loved this
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Tell us more
+      placeholder: What were you trying to do, and how did it feel?
+    validations:
+      required: true
+  - type: dropdown
+    id: again
+    attributes:
+      label: Would you keep using it after the beta?
+      options:
+        - Yes, every day
+        - Sometimes
+        - Probably not
+        - Not yet sure

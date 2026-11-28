@@ -1,8 +1,16 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Settings, X, CheckCircle2, AlertCircle, Download, Trash2 } from 'lucide-react'
+import { Settings, X, CheckCircle2, AlertCircle, Download, Trash2, MessageSquare } from 'lucide-react'
 import { api, apiBase } from '../api'
 import ProviderSetup, { PROVIDERS } from './ProviderSetup'
+
+// Where beta testers report problems and ideas (GitHub's "new issue" chooser).
+export const FEEDBACK_URL = 'https://github.com/veer-21/Jarvis/issues/new/choose'
+
+function openExternal(url) {
+  if (window.jarvis && typeof window.jarvis.openExternal === 'function') window.jarvis.openExternal(url)
+  else window.open(url, '_blank', 'noopener')
+}
 
 function Section({ title, children }) {
   return (
@@ -226,6 +234,12 @@ export default function SettingsPanel({ isOpen, token, onClose }) {
             className="self-start px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs flex items-center gap-1.5"
           >
             <Download size={13} /> {exporting ? 'Preparing…' : 'Export diagnostics (no keys or messages)'}
+          </button>
+          <button
+            onClick={() => openExternal(FEEDBACK_URL)}
+            className="self-start px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs flex items-center gap-1.5"
+          >
+            <MessageSquare size={13} /> Send feedback or report a problem
           </button>
         </Section>
       </motion.div>
