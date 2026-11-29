@@ -39,3 +39,46 @@ jobs:
 
       - name: Routing evaluation
         run: uv run python scripts/run_eval.py
+
+  e2e:
+    # Drives the real desktop app (Electron window + Python backend) with a mock local AI:
+    # setup wizard, chat, and the permission prompt's Allow / Don't allow / Stop paths.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install Python dependencies (locked)
+        run: uv sync --frozen
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci
+
+      - name: Desktop end-to-end tests
+        working-directory: desktop
+        env:
+          JARVIS_BACKEND_PYTHON: ${{ github.workspace }}\.venv\Scripts\python.exe
+        run: npm run test:e2e
+
+      - name: Upload E2E report and failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            desktop/e2e/report/
+            desktop/e2e/results/
+          retention-days: 14

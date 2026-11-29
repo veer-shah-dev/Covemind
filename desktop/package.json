@@ -12,7 +12,8 @@
     "electron:dev": "concurrently -k \"npm run dev\" \"wait-on tcp:127.0.0.1:3000 && npm run electron:start\"",
     "electron:prod": "vite build && electron .",
     "pack": "vite build && electron-builder --win --dir",
-    "dist": "vite build && electron-builder --win"
+    "dist": "vite build && electron-builder --win",
+    "test:e2e": "vite build && playwright test"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
@@ -22,6 +23,7 @@
     "react-dom": "^18.2.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@types/react": "^18.2.15",
     "@types/react-dom": "^18.2.7",
     "@vitejs/plugin-react": "^4.0.3",

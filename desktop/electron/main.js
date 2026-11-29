@@ -18,6 +18,9 @@ const HOTKEY = process.env.JARVIS_HOTKEY || 'CommandOrControl+Shift+J'
 const LOCAL_TOKEN = crypto.randomBytes(32).toString('hex')
 
 if (process.env.JARVIS_DISABLE_GPU === '1') app.disableHardwareAcceleration()
+// Tests run each app copy in its own sandbox (Electron resolves %APPDATA% via the Windows API,
+// so the APPDATA variable alone does not redirect it).
+if (process.env.JARVIS_USER_DATA_DIR) app.setPath('userData', process.env.JARVIS_USER_DATA_DIR)
 
 // ─── Compatibility mode ──────────────────────────────────────────────────────
 // On some PCs (certain security software or drivers, and unsigned builds installed under
@@ -81,7 +84,9 @@ function backendCommand() {
     return { cmd: exe, args: [], cwd: path.dirname(exe) }
   }
   const root = path.resolve(__dirname, '..', '..')
-  const py = process.platform === 'win32' ? path.join(root, 'venv', 'Scripts', 'python.exe') : path.join(root, 'venv', 'bin', 'python')
+  // JARVIS_BACKEND_PYTHON: CI and E2E tests point this at their own environment (e.g. uv's .venv).
+  const py = process.env.JARVIS_BACKEND_PYTHON ||
+    (process.platform === 'win32' ? path.join(root, 'venv', 'Scripts', 'python.exe') : path.join(root, 'venv', 'bin', 'python'))
   return {
     cmd: fs.existsSync(py) ? py : 'python',
     args: ['-m', 'uvicorn', 'api.server:app', '--host', '127.0.0.1', '--port', String(API_PORT)],

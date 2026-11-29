@@ -2,7 +2,8 @@
 
 ## Release checklist
 
-1. `uv run pytest -q` and `uv run python scripts/run_eval.py` pass (CI must be green).
+1. `uv run pytest -q`, `uv run python scripts/run_eval.py` and the desktop end-to-end tests
+   (`cd desktop; npm run test:e2e`) pass. CI runs all of them and must be green.
 2. Bump the version in `desktop/package.json`, `pyproject.toml` and `core/diagnostics.py` (`APP_VERSION`).
 3. Smoke-test a fresh install on a **clean machine** (a VM or a second Windows user account —
    Windows 11 Home has no Windows Sandbox):

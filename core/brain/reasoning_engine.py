@@ -506,7 +506,10 @@ class ReasoningEngine:
                         args = {}
                         
                     if self._tool_router:
-                        tool_res = self._tool_router.execute_tool(name=func_name, args=args, interactive=False)
+                        # Same rule as the Gemini path: ask the owner when a live session can
+                        # answer the permission prompt, otherwise block risky tools.
+                        tool_res = self._tool_router.execute_tool(
+                            name=func_name, args=args, interactive=self._tool_router._session_can_confirm())
                         result = tool_res.output if tool_res.success else f"Error: {tool_res.error}"
                     else:
                         target_func = next((f for f in self._tools if f.__name__ == func_name), None)
