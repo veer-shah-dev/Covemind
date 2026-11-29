@@ -60,6 +60,7 @@ from api.models import (
 from api.auth import create_access_token, revoke_token, require_auth, AuthRequired, _bearer_scheme
 from core.logger import log, error_log, audit_log
 from core.security import owner_auth, guard
+from core.diagnostics import APP_VERSION as _APP_VERSION
 from api.ws_manager import ws_manager
 from core.brain import Brain as JarvisBrain
 from core.memory import JarvisMemory
@@ -132,6 +133,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 session_id=session_id, user_id=user_id, task_id=task_id
             )
             risk_str = risk_level.value if hasattr(risk_level, "value") else str(risk_level)
+            from core.security import NEVER_ALWAYS_ALLOW, describe_action
+            high = risk_str in ("HIGH_RISK", "CRITICAL", "HIGH")
+            summary = describe_action(tool_name, args)
 
             # Deliver structured confirmation event strictly to owning session (P0-3 privacy)
             conf_payload = {
@@ -140,15 +144,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 "session_id": session_id,
                 "user_id": user_id,
                 "task_id": task_id,
-                "action": f"Execute {tool_name}",
+                "action": summary,
+                "summary": summary,
                 "tool_name": tool_name,
                 "tool": tool_name,
                 "args": mask_for_display(args),
                 "parameters": mask_for_display(args),
                 "risk_level": risk_str,
-                "risk_reason": f"High-risk action requiring owner approval: {tool_name}",
+                "risk_reason": (
+                    "This can run code, change system settings or delete things. Only allow it if you asked for it."
+                    if high else
+                    "This changes something on your PC. Allow it if it matches what you asked for."
+                ),
+                "can_always_allow": (not high) and tool_name not in NEVER_ALWAYS_ALLOW,
                 "timeout_seconds": 60,
-                "message": f"Tool '{tool_name}' requires approval ({risk_str})."
+                "message": f"{summary}? (needs your permission)",
             }
             if session_id:
                 ws_manager.send_confirmation_to_session(session_id, conf_payload)
@@ -202,7 +212,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title       = "Covemind AI Operating System API",
     description = "Production API for the Covemind personal AI OS",
-    version     = "2.0.0",
+    version     = _APP_VERSION,
     lifespan    = lifespan,
     docs_url    = "/docs",
     redoc_url   = "/redoc",
@@ -1237,7 +1247,7 @@ async def health_check():
     return {
         "status": "ok",
         "healthy": True,
-        "version": "3.0.0",
+        "version": _APP_VERSION,
         "uptime_seconds": round(time.time() - _START_TIME, 1) if _START_TIME > 0 else 0.0
     }
 

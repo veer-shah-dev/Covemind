@@ -13,7 +13,7 @@ export default function AgentDashboard({ activeAgent, status }) {
     <div className="flex flex-col gap-3 p-4 bg-black/40 border border-white/5 rounded-2xl">
       <span className="text-[9px] tracking-widest text-cyan-400 uppercase font-mono border-b border-white/10 pb-1.5 mb-1 flex items-center gap-1.5">
         <BrainCircuit size={12} className={status === 'THINKING' ? 'animate-pulse text-cyan-400' : 'text-cyan-600'} />
-        Cognitive Agent Registry
+        What Covemind is doing
       </span>
       <div className="flex flex-col gap-2">
         {agents.map((agent) => {

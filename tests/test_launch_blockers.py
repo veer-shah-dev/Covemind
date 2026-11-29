@@ -401,3 +401,21 @@ def test_labs_switch_turns_experimental_tools_on(monkeypatch):
     monkeypatch.setenv("JARVIS_LABS", "1")
     brain = JarvisBrain()
     assert LABS_TOOLS <= _registered_tool_names(brain)
+
+
+# ─── Phase 3: permission cards speak plain language ───────────────────────────
+
+@pytest.mark.parametrize("tool,args,expected", [
+    ("safe_delete_file", {"path": "C:/Users/x/old.txt"}, "Move C:/Users/x/old.txt to the Recycle Bin"),
+    ("smart_organize_folder", {"directory_path": "C:/Users/x/Downloads"}, "Sort the files in C:/Users/x/Downloads into folders"),
+    ("open_application", {"app_name": "setup.exe"}, "Open the program setup.exe"),
+    ("execute_command", {"command": "dir"}, "Run a command on your PC"),
+])
+def test_permission_card_describes_the_action(tool, args, expected):
+    from core.security import describe_action
+    assert describe_action(tool, args) == expected
+
+
+def test_unknown_tool_still_gets_a_readable_description():
+    from core.security import describe_action
+    assert describe_action("some_new_tool", {}) == "Use the “some new tool” tool"

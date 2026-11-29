@@ -391,8 +391,8 @@ function App() {
             <span className="text-[11px] font-mono tracking-wider text-cyan-400 font-medium">Covemind</span>
             <div className="flex items-center bg-black/60 p-0.5 rounded-xl border border-white/10 ml-3" style={{ WebkitAppRegion: 'no-drag' }}>
               {[
-                ['everyday', 'Everyday Mode'],
-                ['pro', 'Pro HUD Mode'],
+                ['everyday', 'Simple view'],
+                ['pro', 'Advanced view'],
               ].map(([mode, label]) => (
                 <button
                   key={mode}

@@ -221,6 +221,45 @@ _DISPLAY_SECRET_KEY = _re.compile(
 )
 
 
+_ACTION_TEMPLATES = {
+    "write_file": "Save changes to the file {path}",
+    "safe_delete_file": "Move {path} to the Recycle Bin",
+    "smart_organize_folder": "Sort the files in {directory_path} into folders",
+    "undo_folder_organization": "Put the files in {directory_path} back where they were",
+    "execute_command": "Run a command on your PC",
+    "repl_execute_python": "Run Python code on your PC",
+    "repl_execute_powershell": "Run PowerShell code on your PC",
+    "open_application": "Open the program {app_name}",
+    "fetch_webpage": "Open the web address {url}",
+    "open_url": "Open the web address {url}",
+    "get_page_text": "Read the web page {url}",
+    "read_and_summarize_webpage": "Read the web page {url}",
+    "type_text": "Type text into the app in front",
+    "press_key": "Press {keys} in the app in front",
+    "click_mouse": "Click the mouse on your screen",
+    "browser_click": "Click on a web page",
+    "browser_fill": "Fill in a form on a web page",
+    "control_windows_setting": "Change a Windows setting ({setting})",
+    "compose_and_launch_message": "Prepare a message to {recipient}",
+    "focus_window": "Switch to the window {title_keyword}",
+    "refiner_synthesize_custom_tool": "Write and install a new tool for itself",
+}
+
+
+class _Blank(dict):
+    def __missing__(self, key):
+        return "it"
+
+
+def describe_action(tool_name: str, args: Optional[dict] = None) -> str:
+    """One plain sentence for the permission card: what will happen if the owner allows it."""
+    template = _ACTION_TEMPLATES.get(tool_name)
+    if not template:
+        return f"Use the “{tool_name.replace('_', ' ')}” tool"
+    values = _Blank({k: str(v) for k, v in (args or {}).items() if v not in (None, "")})
+    return template.format_map(values)
+
+
 def mask_for_display(data: Any) -> Any:
     """
     Prepare tool arguments for the owner's permission card. Unlike mask_sensitive_data (used for

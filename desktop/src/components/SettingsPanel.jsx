@@ -100,7 +100,7 @@ export default function SettingsPanel({ isOpen, token, onClose }) {
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `jarvis-diagnostics-${new Date().toISOString().slice(0, 10)}.zip`
+      a.download = `covemind-diagnostics-${new Date().toISOString().slice(0, 10)}.zip`
       a.click()
       URL.revokeObjectURL(url)
     } catch (e) {
