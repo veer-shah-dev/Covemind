@@ -10,8 +10,13 @@
      approve and deny a permission prompt, check Activity, export diagnostics;
    - quit from the tray and confirm no `covemind-backend.exe` keeps running;
    - uninstall and confirm the app is gone (data in `%LOCALAPPDATA%\Covemind` is kept by design).
-4. Tag and push: `git tag v0.9.1 && git push origin v0.9.1`. The **Release** workflow builds the
+4. **Update test:** install the *previous* release, open it, and confirm it downloads the new
+   version (it appears under `%LOCALAPPDATA%\covemind-desktop-updater\pending`) and that the
+   updated app starts.
+5. Tag and push: `git tag v0.9.2 && git push origin v0.9.2`. The **Release** workflow builds the
    installer and publishes a GitHub release with `latest.yml`, which the in-app auto-updater uses.
+   Publish it as a normal release: the auto-updater and the website's download button skip
+   pre-releases.
 
 ## Building locally
 

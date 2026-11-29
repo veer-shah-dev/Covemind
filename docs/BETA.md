@@ -1,7 +1,7 @@
 # Beta tester guide
 
-> **Status (Nov 2026):** invites are paused while we fix issues found in a pre-launch review.
-> Please wait for **v0.9.2**; versions 0.9.0 and 0.9.1 are marked pre-release.
+> **Install v0.9.2 or later.** Older versions (0.9.0, 0.9.1) had issues found in a pre-launch
+> review and are marked pre-release. If you have one, it updates itself.
 
 Thank you for helping test Covemind.
 This guide takes about 5 minutes to read. Testing takes as long as you like; 20–30 minutes over
