@@ -246,8 +246,8 @@ class AssistantOrchestrator:
                     task_store.save_task(active)
                     self._unregister_active_task(active)
                     self.context_tracker.set_active_task(None)
-                    return "Understood, Sir. I have stopped the active task."
-                return "There is no active task running, Sir."
+                    return "Okay, I've stopped the active task."
+                return "There's no active task running right now."
 
             # ── 2. MEMORY DELETION CHECK ──
             tier, category = MemoryPolicy.classify_interaction(raw_text)
@@ -258,14 +258,14 @@ class AssistantOrchestrator:
                     current_execution_context.get().user_id if current_execution_context.get() and current_execution_context.get().user_id else None
                 )
                 if not caller_user:
-                    return "I cannot delete memories without verified user identity, Sir."
+                    return "I can only forget things for the signed-in owner."
                 if self.memory_manager and query:
                     success = self.memory_manager.delete_memory(query=query, user_id=caller_user)
                     if success:
-                        return f"Understood, Sir. I have deleted that information from memory."
+                        return "Done, I've deleted that information from memory."
                     else:
                         return f"I searched your memory for '{query}', but found no matching records to delete."
-                return "Please specify what you would like me to forget, Sir."
+                return "What would you like me to forget?"
 
             # ── 3. REFERENTIAL FOLLOW-UP CONTEXT RESOLUTION ──
             referenced_entity = self.context_tracker.resolve_reference(raw_text)
@@ -414,9 +414,9 @@ class AssistantOrchestrator:
                     task_store.save_task(active)
                     self._unregister_active_task(active)
                     self.context_tracker.set_active_task(None)
-                    yield "Understood, Sir. I have stopped the active task."
+                    yield "Okay, I've stopped the active task."
                     return
-                yield "There is no active task running, Sir."
+                yield "There's no active task running right now."
                 return
 
             # 2. Memory deletion check
@@ -428,17 +428,17 @@ class AssistantOrchestrator:
                     current_execution_context.get().user_id if current_execution_context.get() and current_execution_context.get().user_id else None
                 )
                 if not caller_user:
-                    yield "I cannot delete memories without verified user identity, Sir."
+                    yield "I can only forget things for the signed-in owner."
                     return
                 if self.memory_manager and query:
                     # Memory I/O is blocking: keep it off the event loop.
                     success = await asyncio.to_thread(self.memory_manager.delete_memory, query=query, user_id=caller_user)
                     if success:
-                        yield "Understood, Sir. I have deleted that information from memory."
+                        yield "Done, I've deleted that information from memory."
                     else:
                         yield f"I searched your memory for '{query}', but found no matching records to delete."
                     return
-                yield "Please specify what you would like me to forget, Sir."
+                yield "What would you like me to forget?"
                 return
 
             # 3. Fast Path: Local Built-ins
@@ -1400,7 +1400,7 @@ JSON:"""
                 missing = self._check_missing_parameters(tool_name, tool_args)
                 if missing:
                     task.transition_to(TaskStatus.WAITING_FOR_INPUT, details={"missing": missing, "tool": tool_name})
-                    return f"Sir, to {step.description.lower()}, I need you to provide the {', '.join(missing)}.", candidate_items
+                    return f"To {step.description.lower()}, I need the {', '.join(missing)}.", candidate_items
 
                 exec_res = self.tool_router.execute_tool(
                     name=tool_name,
@@ -1466,7 +1466,7 @@ JSON:"""
                             task.transition_to(TaskStatus.TIMED_OUT, details={"failed_step": step.step_id, "error": exec_res.error})
                         else:
                             task.transition_to(TaskStatus.FAILED, details={"failed_step": step.step_id, "error": exec_res.error})
-                        return f"Sir, I encountered an issue while attempting to {step.description.lower()}: {exec_res.error}.", candidate_items
+                        return f"I couldn't {step.description.lower()}: {exec_res.error}.", candidate_items
 
         if not final_answer:
             final_answer = self._generate_final_response(resolved_input, task, step_outputs)
@@ -1646,7 +1646,7 @@ JSON:"""
                 return str(raw_res)
             elif self.reasoning:
                 return self.reasoning.send_message(user_request, session_id=session_id, user_id=user_id)
-            return "Task completed successfully, Sir."
+            return "Done."
 
         # If LLM reasoning available, synthesize final presentation
         if self.reasoning:

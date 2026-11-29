@@ -261,7 +261,7 @@ class TestPhase3Orchestrator(unittest.TestCase):
         """Test user memory deletion flow."""
         # Unauthenticated / unowned request fails closed
         unauth_resp = self.orchestrator.process("forget my preference for dark mode")
-        self.assertIn("cannot delete memories without verified user identity", unauth_resp)
+        self.assertIn("only forget things for the signed-in owner", unauth_resp)
 
         # Authenticated owner request succeeds
         ctx = ExecutionContext(user_id="test_user")

@@ -1995,7 +1995,7 @@ def test_phase3_6_8_internal_memory_ownership_and_deletion_safety(api_test_setup
 
     # Unauthenticated / unowned deletion attempt fails closed
     res_forget_anon = orchestrator.process(f"Please forget {car_str} from my memory", context=ctx_anon)
-    assert "cannot delete memories without verified user identity" in res_forget_anon
+    assert "only forget things for the signed-in owner" in res_forget_anon
 
     # User A successfully deletes their own memory via natural language
     res_forget_a = orchestrator.process(f"Please forget my secret car registration number {car_str} from memory", context=ctx_a)

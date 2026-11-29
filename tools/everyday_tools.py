@@ -746,7 +746,7 @@ def generate_daily_briefing(city: str = "auto") -> Dict[str, Any]:
     dt_str = now.strftime("%A, %B %d, %Y at %I:%M %p")
 
     # Read user preferences if available
-    user_name = "Sir"
+    user_name = ""
     resolved_city = city
     prefs_file = user_preferences_file()
     if prefs_file.exists():
@@ -807,7 +807,7 @@ def generate_daily_briefing(city: str = "auto") -> Dict[str, Any]:
     else:
         todos_bullets = "- No pending to-do items.\n"
 
-    briefing_md = f"""# 🌅 Good Day, {user_name}! Here is your Daily Briefing
+    briefing_md = f"""# 🌅 Good day{", " + user_name if user_name else ""}! Here is your daily briefing
 
 📅 **Date & Time**: {dt_str}
 🌡️ **Weather**: {weather_summary}

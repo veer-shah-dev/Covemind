@@ -310,7 +310,7 @@ def test_generate_daily_briefing():
     assert "cpu_percent" in res["system_health"]
     assert "ram_percent" in res["system_health"]
     assert "briefing_markdown" in res
-    assert "# 🌅 Good Day" in res["briefing_markdown"]
+    assert "# 🌅 Good day" in res["briefing_markdown"]
 
 
 # ─── 6. ResultVerifier Post-Condition Tests ───────────────────────────────────

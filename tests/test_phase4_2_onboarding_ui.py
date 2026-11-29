@@ -280,7 +280,7 @@ def test_generate_daily_briefing_user_preferences_integration(tmp_path, monkeypa
     """
     Tests generate_daily_briefing(city="auto"):
     - Verifies user_name and preferred_city from data/user_preferences.json are respected.
-    - Verifies fallback to 'Sir' when no name is set.
+    - Verifies a neutral greeting when no name is set.
     """
     from tools.everyday_tools import generate_daily_briefing
     prefs_file = _paths.user_preferences_file()
@@ -301,7 +301,7 @@ def test_generate_daily_briefing_user_preferences_integration(tmp_path, monkeypa
         assert res["success"] is True
         assert res["user_name"] == "Alexander"
         assert res["city"] == "Tokyo"
-        assert "# 🌅 Good Day, Alexander! Here is your Daily Briefing" in res["briefing_markdown"]
+        assert "# 🌅 Good day, Alexander! Here is your daily briefing" in res["briefing_markdown"]
 
         # Write test preferences without user_name
         prefs_file.write_text(
@@ -309,9 +309,9 @@ def test_generate_daily_briefing_user_preferences_integration(tmp_path, monkeypa
             encoding="utf-8"
         )
         res_default = generate_daily_briefing(city="auto")
-        assert res_default["user_name"] == "Sir"
+        assert res_default["user_name"] == ""
         assert res_default["city"] == "Paris"
-        assert "# 🌅 Good Day, Sir! Here is your Daily Briefing" in res_default["briefing_markdown"]
+        assert "# 🌅 Good day! Here is your daily briefing" in res_default["briefing_markdown"]
 
     finally:
         if original_content is not None:

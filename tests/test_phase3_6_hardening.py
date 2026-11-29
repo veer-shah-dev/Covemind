@@ -857,7 +857,7 @@ def test_orchestrator_task_registry_lifecycle_and_cross_session_isolation():
     tok_eb = current_execution_context.set(ctx_empty_b)
     try:
         reply_b = orch_cross.process("stop", context=ctx_empty_b)
-        assert reply_b == "There is no active task running, Sir."
+        assert reply_b == "There's no active task running right now."
     finally:
         current_execution_context.reset(tok_eb)
 
