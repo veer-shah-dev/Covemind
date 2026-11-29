@@ -109,7 +109,7 @@ Opt-in suites: `JARVIS_RUN_DESKTOP_TESTS=1` (launches real apps), `JARVIS_RUN_IN
 
 ```powershell
 uv sync --extra packaging --extra voice
-uv run python scripts/build_installer.py          # -> desktop\release\Covemind Setup <version>.exe
+uv run python scripts/build_installer.py          # -> desktop\release\Covemind-Setup-<version>.exe
 ```
 
 The backend is bundled with PyInstaller (no Python needed on users' PCs) and the app is packaged

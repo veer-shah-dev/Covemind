@@ -73,6 +73,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "shortcutName": "Covemind",
+      "artifactName": "${productName}-Setup-${version}.${ext}",
       "deleteAppDataOnUninstall": false
     },
     "publish": [

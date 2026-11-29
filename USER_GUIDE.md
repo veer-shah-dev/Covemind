@@ -10,7 +10,7 @@ It **always asks before doing anything risky**, and you can see everything it di
 
 ## 1. Install
 
-1. Download **Covemind Setup.exe** from the releases page and run it.
+1. Download **Covemind-Setup-<version>.exe** from the releases page and run it.
    - If Windows SmartScreen says "Windows protected your PC", choose **More info → Run anyway**.
      (This appears until the installer is code-signed.)
 2. Start **Covemind** from the Start menu or the desktop shortcut.

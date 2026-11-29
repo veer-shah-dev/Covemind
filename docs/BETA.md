@@ -22,7 +22,7 @@ so you don't have to repeat yourself.
 
 ## Installing
 
-1. Download `Covemind Setup <version>.exe` from the link you were sent.
+1. Download `Covemind-Setup-<version>.exe` from the link you were sent.
 2. Windows may show **"Windows protected your PC"**. That's because the beta is not code-signed
    yet. Click **More info → Run anyway**. (If you'd rather not, that's fine — just tell us.)
 3. Follow the setup wizard: your name → choose your AI and press **Test** → folders → optional voice.
