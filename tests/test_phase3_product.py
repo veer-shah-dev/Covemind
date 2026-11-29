@@ -77,12 +77,17 @@ def test_activity_records_tool_runs_with_masked_args(client):
 
 def test_always_allow_skips_prompt_only_for_lower_risk(clean_settings):
     from core.settings import update_settings
-    update_settings({"always_allow_tools": ["write_file", "execute_command"]})
+    update_settings({"always_allow_tools": ["focus_window", "write_file", "execute_command"]})
+
+    allowed, _r, req, _ = guard.evaluate_tool_execution(
+        "focus_window", {"title": "Notepad"}, declared_risk=RiskLevel.MODERATE_RISK,
+        interactive=False, declared_requires_confirmation=True)
+    assert allowed and not req
 
     allowed, _r, req, _ = guard.evaluate_tool_execution(
         "write_file", {"path": "a.txt"}, declared_risk=RiskLevel.MODERATE_RISK,
         interactive=False, declared_requires_confirmation=True)
-    assert allowed and not req
+    assert req and not allowed, "file changes always ask, even if once 'always allowed'"
 
     allowed, _r, req, _ = guard.evaluate_tool_execution(
         "execute_command", {"command": "dir"}, declared_risk=RiskLevel.HIGH_RISK,
@@ -90,17 +95,18 @@ def test_always_allow_skips_prompt_only_for_lower_risk(clean_settings):
     assert req and not allowed, "HIGH-risk actions always ask"
 
     allowed, _r, req, _ = guard.evaluate_tool_execution(
-        "write_file", {"path": "a.txt"}, declared_risk=RiskLevel.MODERATE_RISK,
+        "focus_window", {"title": "Notepad"}, declared_risk=RiskLevel.MODERATE_RISK,
         interactive=False, declared_requires_confirmation=True, untrusted_context=True)
     assert req and not allowed, "after reading web content the owner is asked again"
 
 
 def test_permission_decision_saves_always_allow_only_when_eligible(clean_settings):
     from core.settings import load_settings
+    server_module._record_permission_decision({"tool_name": "focus_window", "risk_level": "MODERATE_RISK"}, True, True)
     server_module._record_permission_decision({"tool_name": "write_file", "risk_level": "MODERATE_RISK"}, True, True)
     server_module._record_permission_decision({"tool_name": "execute_command", "risk_level": "HIGH_RISK"}, True, True)
     server_module._record_permission_decision({"tool_name": "type_text", "risk_level": "LOW_RISK"}, False, True)
-    assert load_settings().always_allow_tools == ["write_file"]
+    assert load_settings().always_allow_tools == ["focus_window"]
 
 
 # ─── Provider key check ──────────────────────────────────────────────────────

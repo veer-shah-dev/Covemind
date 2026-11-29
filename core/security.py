@@ -112,9 +112,19 @@ def hard_block_reason(command: str) -> Optional[str]:
 UNTRUSTED_SOURCE_TOOLS = {
     "web_search", "search_news", "fetch_webpage", "open_url", "get_page_text",
     "read_and_summarize_webpage",
+    # Local text the user did not write for the assistant: documents, clipboard, screen and
+    # window contents can carry injected instructions just like a web page.
+    "read_file", "search_in_files", "summarize_local_document", "smart_clipboard_assistant",
+    "analyze_screen", "get_active_window_context", "uia_get_text",
 }
 # Tools that send a URL to the internet; data can be smuggled out inside that URL.
 URL_EGRESS_TOOLS = {"fetch_webpage", "open_url", "get_page_text", "read_and_summarize_webpage"}
+# Tools that change the user's files. "Always allow" is never honoured for these: one click must
+# not turn into silent file writes for every future (possibly injected) request.
+NEVER_ALWAYS_ALLOW = {
+    "write_file", "safe_delete_file", "smart_organize_folder", "undo_folder_organization",
+    "execute_command", "repl_execute_python", "repl_execute_powershell", "open_application",
+}
 
 
 def looks_like_exfiltration_url(url: str) -> bool:
@@ -134,8 +144,10 @@ def untrusted_context_requires_confirmation(tool_name: str, args: dict, effectiv
     """
     if effective_risk != RiskLevel.READ_ONLY:
         return True
+    # Any outgoing URL can carry data (in the path, the query, even a subdomain, a few bytes per
+    # request), so once untrusted text is in play every fetch needs the owner's OK.
     if tool_name in URL_EGRESS_TOOLS:
-        return looks_like_exfiltration_url((args or {}).get("url", ""))
+        return True
     return False
 
 
@@ -202,6 +214,29 @@ def redact_secrets(text: str) -> tuple[str, bool]:
 
 def contains_secret(text: str) -> bool:
     return redact_secrets(text)[1]
+
+
+_DISPLAY_SECRET_KEY = _re.compile(
+    r"(?:^|[_\-])(?:api[_\-]?key|apikey|secret|token|password|passwd|pin|credentials?|auth(?:orization)?)(?:$|[_\-])"
+)
+
+
+def mask_for_display(data: Any) -> Any:
+    """
+    Prepare tool arguments for the owner's permission card. Unlike mask_sensitive_data (used for
+    logs) it never hides a whole command or code block, only the secret-looking parts inside it,
+    so the owner always sees what will actually run.
+    """
+    if isinstance(data, dict):
+        return {
+            k: ("[HIDDEN]" if _DISPLAY_SECRET_KEY.search(str(k).lower()) else mask_for_display(v))
+            for k, v in data.items()
+        }
+    if isinstance(data, list):
+        return [mask_for_display(item) for item in data]
+    if isinstance(data, str):
+        return redact_secrets(data)[0]
+    return data
 
 
 # ─── Dangerous Action Registry ────────────────────────────────────────────────
@@ -758,6 +793,15 @@ class SecurityGuard:
                 effective_risk = ps_risk
         elif t_low == "repl_reset_session":
             effective_risk = RiskLevel.LOW_RISK
+        elif t_low == "open_application":
+            # Opening a well-known app by name is harmless. Anything else (a path, an installer,
+            # a shell like cmd/powershell) launches arbitrary code and needs the owner's OK.
+            from tools.automation_tools import SAFE_APP_NAMES
+            name = str(args.get("app_name", "")).lower().strip()
+            if name not in SAFE_APP_NAMES:
+                if effective_risk not in (RiskLevel.HIGH_RISK, RiskLevel.CRITICAL):
+                    effective_risk = RiskLevel.MODERATE_RISK
+                declared_requires_confirmation = True
 
         # A tool registered with requires_confirmation=True (e.g. write_file, safe_delete_file)
         # must always be confirmed, even when its risk tier alone would not demand it.
@@ -769,6 +813,7 @@ class SecurityGuard:
         # HIGH/CRITICAL actions, and the untrusted-content rule below still re-applies.
         if (requires_confirmation and not untrusted_context
                 and effective_risk not in (RiskLevel.HIGH_RISK, RiskLevel.CRITICAL)
+                and t_low not in NEVER_ALWAYS_ALLOW
                 and tool_name in _always_allowed_tools()):
             requires_confirmation = False
         if (untrusted_context and not requires_confirmation

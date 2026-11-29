@@ -541,8 +541,8 @@ def test_tool_success_semantics_error_vs_verified():
     router.register_callable(mock_launch_nonexistent, name="open_application", category="automation")
     res_app_fail = router.execute_tool("open_application", {"app_name": "totally_nonexistent_process_xyz123"}, interactive=False)
     assert res_app_fail.success is False
-    assert res_app_fail.status == "FAILED"
-    assert "no active process" in res_app_fail.error.lower() or "failed verification" in res_app_fail.error.lower() or "not found" in res_app_fail.error.lower()
+    # An unknown program name is not a known app, so unattended it is blocked before launch.
+    assert res_app_fail.status in ("FAILED", "BLOCKED")
 
     # 4. Web fetch success
     def mock_fetch_success(url: str):

@@ -321,6 +321,56 @@ def press_key(keys: str) -> str:
     return f"Error pressing key '{keys}'"
 
 
+# Common app name aliases (the security guard uses these to decide what needs no confirmation)
+APP_ALIASES: dict[str, str] = {
+    "chrome":       "chrome",
+    "google chrome": "chrome",
+    "browser":      "chrome",
+    "notepad":      "notepad",
+    "calculator":   "calc",
+    "calc":         "calc",
+    "paint":        "mspaint",
+    "explorer":     "explorer",
+    "file manager": "explorer",
+    "file explorer": "explorer",
+    "files":        "explorer",
+    "cmd":          "cmd",
+    "command prompt": "cmd",
+    "terminal":     "wt",
+    "powershell":   "powershell",
+    "word":         "winword",
+    "excel":        "excel",
+    "powerpoint":   "powerpnt",
+    "outlook":      "outlook",
+    "vscode":       "code",
+    "vs code":      "code",
+    "visual studio code": "code",
+    "spotify":      "spotify",
+    "discord":      "discord",
+    "task manager": "taskmgr",
+    "settings":     "ms-settings:",
+    "control panel": "control",
+    "snipping tool": "snippingtool",
+    "snip":         "snippingtool",
+    "edge":         "msedge",
+    "microsoft edge": "msedge",
+    "firefox":      "firefox",
+    "teams":        "msteams",
+    "slack":        "slack",
+    "zoom":         "zoom",
+    "obs":          "obs64",
+    "obs studio":   "obs64",
+    "steam":        "steam",
+    "vlc":          "vlc",
+    "media player": "wmplayer",
+}
+# Names that open a normal app without asking. Shells are excluded: they run arbitrary commands.
+SAFE_APP_NAMES = frozenset(k for k, v in APP_ALIASES.items() if v not in ("cmd", "powershell", "wt"))
+# Script / installer types and network paths are never launched by the assistant.
+_BLOCKED_LAUNCH_SUFFIXES = (".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".ps1",
+                            ".psm1", ".hta", ".scr", ".msi", ".com", ".pif", ".reg", ".cpl", ".jar")
+
+
 def open_application(app_name: str) -> str:
     """
     Launch a Windows application by name or executable path.
@@ -329,49 +379,6 @@ def open_application(app_name: str) -> str:
     Args:
         app_name: Application name or full executable path.
     """
-    # Common app name aliases
-    APP_ALIASES: dict[str, str] = {
-        "chrome":       "chrome",
-        "google chrome": "chrome",
-        "browser":      "chrome",
-        "notepad":      "notepad",
-        "calculator":   "calc",
-        "calc":         "calc",
-        "paint":        "mspaint",
-        "explorer":     "explorer",
-        "file manager": "explorer",
-        "file explorer": "explorer",
-        "files":        "explorer",
-        "cmd":          "cmd",
-        "command prompt": "cmd",
-        "terminal":     "wt",
-        "powershell":   "powershell",
-        "word":         "winword",
-        "excel":        "excel",
-        "powerpoint":   "powerpnt",
-        "outlook":      "outlook",
-        "vscode":       "code",
-        "vs code":      "code",
-        "visual studio code": "code",
-        "spotify":      "spotify",
-        "discord":      "discord",
-        "task manager": "taskmgr",
-        "settings":     "ms-settings:",
-        "control panel": "control",
-        "snipping tool": "snippingtool",
-        "snip":         "snippingtool",
-        "edge":         "msedge",
-        "microsoft edge": "msedge",
-        "firefox":      "firefox",
-        "teams":        "msteams",
-        "slack":        "slack",
-        "zoom":         "zoom",
-        "obs":          "obs64",
-        "obs studio":   "obs64",
-        "steam":        "steam",
-        "vlc":          "vlc",
-        "media player": "wmplayer",
-    }
 
     resolved = APP_ALIASES.get(app_name.lower().strip(), app_name).strip()
 
@@ -380,6 +387,10 @@ def open_application(app_name: str) -> str:
     if not resolved or any(ch in resolved for ch in '&|<>^%"\r\n`;'):
         log.warning(f"open_application rejected unsafe app name: {app_name!r}")
         return f"Failed to open '{app_name}': the name contains characters that are not allowed."
+    low = resolved.lower()
+    if low.startswith(("\\\\", "//")) or low.endswith(_BLOCKED_LAUNCH_SUFFIXES):
+        log.warning(f"open_application rejected network path or script: {app_name!r}")
+        return f"Failed to open '{app_name}': opening scripts, installers or network files is not allowed."
 
     try:
         # os.startfile uses ShellExecute (same lookup as Win+R / `start`) without a shell.

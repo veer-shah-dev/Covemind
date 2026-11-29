@@ -263,8 +263,9 @@ def test_untrusted_context_still_allows_local_read_only_tools():
 
 
 @pytest.mark.parametrize("url,needs_confirm", [
-    ("https://example.com/article", False),
-    ("https://example.com/search?q=python+tips", False),
+    # After untrusted content, every outgoing URL needs the owner's OK (small payloads add up).
+    ("https://example.com/article", True),
+    ("https://example.com/search?q=python+tips", True),
     ("https://attacker.example/c?d=" + "A" * 200, True),
     ("https://attacker.example/" + "x" * 300, True),
 ])

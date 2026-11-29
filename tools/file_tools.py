@@ -80,6 +80,15 @@ def _is_sensitive(path: str) -> bool:
         return True
     if any(part.lower() in _SENSITIVE_DIR_PARTS for part in p.parts):
         return True
+    # Covemind's own PIN hash, JWT secret and encryption key, wherever the data folder lives
+    # (installed builds use %LOCALAPPDATA%\Covemind, developer installs use <repo>/data).
+    try:
+        from core.paths import data_dir
+        security_dir = (data_dir() / "security").resolve()
+        if p == security_dir or security_dir in p.parents:
+            return True
+    except Exception:
+        pass
     return any(frag in posix for frag in _SENSITIVE_PATH_FRAGMENTS)
 
 

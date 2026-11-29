@@ -116,7 +116,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         # Register UI/WebSocket security confirmation handler so high-risk tools don't block on terminal input
         from typing import Any
-        from core.security import guard, mask_sensitive_data
+        from core.security import guard, mask_for_display
         main_loop = asyncio.get_running_loop()
         ws_manager.set_main_loop(main_loop)
 
@@ -143,8 +143,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 "action": f"Execute {tool_name}",
                 "tool_name": tool_name,
                 "tool": tool_name,
-                "args": mask_sensitive_data(args),
-                "parameters": mask_sensitive_data(args),
+                "args": mask_for_display(args),
+                "parameters": mask_for_display(args),
                 "risk_level": risk_str,
                 "risk_reason": f"High-risk action requiring owner approval: {tool_name}",
                 "timeout_seconds": 60,
@@ -1345,7 +1345,8 @@ def _record_permission_decision(pending: dict, approved: bool, always_allow: boo
         record("permission", tool=tool, approved=approved, risk=risk, always_allow=always_allow and approved)
     except Exception:
         pass
-    if approved and always_allow and tool and risk not in ("HIGH_RISK", "CRITICAL"):
+    from core.security import NEVER_ALWAYS_ALLOW
+    if approved and always_allow and tool and risk not in ("HIGH_RISK", "CRITICAL") and tool not in NEVER_ALWAYS_ALLOW:
         try:
             from core.settings import load_settings, update_settings
             allowed = list(load_settings().always_allow_tools or [])

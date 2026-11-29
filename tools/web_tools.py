@@ -110,6 +110,33 @@ def web_search(query: str, max_results: int = 5) -> str:
         return f"Web search failed: {str(e)}"
 
 
+def _public_url_problem(url: str) -> Optional[str]:
+    """
+    Return why a URL may not be fetched, or None if it is a normal public http(s) address.
+    Blocks this PC, the local network and cloud metadata addresses so a web page (or injected
+    instructions) can't make Covemind poke at the router, Ollama, or its own API.
+    """
+    import ipaddress
+    import socket
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(url)
+    except Exception:
+        return "the address could not be read"
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return "only http and https web addresses can be opened"
+    try:
+        infos = socket.getaddrinfo(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))
+    except socket.gaierror:
+        return None  # unresolvable: let the request fail normally
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%")[0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+            return "addresses on this computer or your local network are not allowed"
+    return None
+
+
 def fetch_webpage(url: str, max_chars: int = 8_000) -> str:
     """
     Fetch a webpage and return its main text content, stripped of HTML.
@@ -123,9 +150,23 @@ def fetch_webpage(url: str, max_chars: int = 8_000) -> str:
         return "Error: requests is not installed. Run: pip install requests"
 
     log.info(f"Fetching webpage: {url}")
+    problem = _public_url_problem(url)
+    if problem:
+        return f"Error: That web address is not allowed ({problem})."
     try:
         session = _get_session()
-        response = session.get(url, timeout=15, allow_redirects=True)
+        # Follow redirects by hand so a public page can't bounce us to a local address.
+        current = url
+        for _ in range(6):
+            response = session.get(current, timeout=15, allow_redirects=False)
+            if response.status_code in (301, 302, 303, 307, 308) and response.headers.get("location"):
+                from urllib.parse import urljoin
+                current = urljoin(current, response.headers["location"])
+                problem = _public_url_problem(current)
+                if problem:
+                    return f"Error: The page redirected to an address that is not allowed ({problem})."
+                continue
+            break
         response.raise_for_status()
 
         content_type = response.headers.get("content-type", "")
