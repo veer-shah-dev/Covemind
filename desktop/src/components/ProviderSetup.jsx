@@ -96,7 +96,7 @@ export default function ProviderSetup({ token, providerId, configured, onSaved, 
         await api('/settings', { method: 'PUT', token, body: { primary_engine: provider.id } })
       }
       setKey('')
-      setState({ kind: 'ok', message: 'Saved securely in Windows Credential Manager. Restart Covemind to use it.' })
+      setState({ kind: 'ok', message: 'Saved securely in Windows Credential Manager. Covemind is using it now.' })
       onSaved && onSaved(provider.id)
     } catch (e) {
       setState({ kind: 'error', message: e.message })
@@ -169,7 +169,7 @@ export default function ProviderSetup({ token, providerId, configured, onSaved, 
           )}
           <button
             onClick={save}
-            disabled={state.kind === 'busy' || (provider.id === 'ollama' && !ollama?.running)}
+            disabled={state.kind === 'busy' || (provider.id === 'ollama' && !(ollama?.running && ollama?.models?.length))}
             className="px-4 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 text-xs font-semibold disabled:opacity-40"
           >
             {provider.id === 'ollama' ? 'Use local AI' : 'Save key'}

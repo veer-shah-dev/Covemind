@@ -24,8 +24,12 @@ def _setting(name: str, default):
     return get_setting(name, default)
 
 
+DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
+
+
 def get_ollama_host():
-    return _setting("ollama_host", None)
+    # Ollama's standard local address, so "Use local AI" works without extra configuration.
+    return _setting("ollama_host", None) or DEFAULT_OLLAMA_HOST
 
 def get_primary_engine():
     return str(_setting("primary_engine", "gemini")).lower()

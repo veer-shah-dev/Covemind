@@ -92,17 +92,7 @@ class ReasoningEngine:
         self._last_error: Optional[str] = None
         self._model_recovery_at: dict[str, float] = {}
 
-        if HAS_GEMINI and self._api_key and not self.is_offline:
-            try:
-                self._client = genai.Client(
-                    api_key=self._api_key,
-                    http_options=types.HttpOptions(timeout=int(self.request_timeout * 1000)),
-                )
-            except Exception as e:
-                error_log.error(f"Could not create Gemini client: {e}")
-                self._client = None
-        else:
-            self._client = None
+        self._client = self._build_gemini_client()
 
         self._tool_router = None
         self._tools  = []
@@ -110,17 +100,7 @@ class ReasoningEngine:
         self._session_chats: dict[str, Any] = {}
         self._session_histories: dict[str, list[dict]] = {}
         
-        self.primary_engine = get_primary_engine()
-        self.groq_model = get_groq_model()
-
-        # Preferred provider from settings (PRIMARY_ENGINE). The *current* provider is derived
-        # from this preference plus live provider health — see the _current_provider property.
-        if self.is_offline:
-            self._preferred_provider = "ollama"
-        elif self.primary_engine == "groq" and self.groq_key:
-            self._preferred_provider = "groq"
-        else:
-            self._preferred_provider = "gemini"
+        self._apply_provider_preference()
 
         # Phase 3 Hardware Power Budgeting
         self._power_profile: str = "NORMAL"
@@ -234,6 +214,49 @@ class ReasoningEngine:
         if provider == "gemini":
             self._session_chats.clear()   # chats are bound to the old model
         return new_model
+
+    def _apply_provider_preference(self) -> None:
+        # Preferred provider from settings (PRIMARY_ENGINE). The *current* provider is derived
+        # from this preference plus live provider health — see the _current_provider property.
+        self.primary_engine = get_primary_engine()
+        self.groq_model = get_groq_model()
+        if self.is_offline:
+            self._preferred_provider = "ollama"
+        elif self.primary_engine == "groq" and self.groq_key:
+            self._preferred_provider = "groq"
+        else:
+            self._preferred_provider = "gemini"
+
+    def _build_gemini_client(self):
+        if not (HAS_GEMINI and self._api_key and not self.is_offline):
+            return None
+        try:
+            return genai.Client(
+                api_key=self._api_key,
+                http_options=types.HttpOptions(timeout=int(self.request_timeout * 1000)),
+            )
+        except Exception as e:
+            error_log.error(f"Could not create Gemini client: {e}")
+            return None
+
+    def reload_credentials(self) -> None:
+        """
+        Pick up API keys, the Ollama address and model choices changed in Settings, so a key the
+        user just saved works on the very next message (no app restart).
+        """
+        self._api_key = get_api_key()
+        self.groq_key = get_groq_api_key()
+        self.openai_key = get_openai_api_key()
+        self.ollama_host = get_ollama_host()
+        self.ollama_model = default_ollama_model()
+        self.openai_model = default_openai_model()
+        self._client = self._build_gemini_client()
+        self._apply_provider_preference()
+        for breaker in self._breakers.values():
+            breaker.reset()
+        self._last_error = None
+        self._session_chats.clear()   # recreated with the new client on the next message
+        log.info("[ReasoningEngine] Reloaded AI provider settings.")
 
     def _make_session_key(self, session_id: Optional[str] = None, user_id: Optional[str] = None) -> str:
         sid = session_id or "default"
@@ -635,11 +658,11 @@ class ReasoningEngine:
         if had_auth_or_quota_error or RATE_LIMIT in kinds:
             return ("⚠️ The AI services are busy or over their free usage limit right now. "
                     "Please try again in a minute (or add a second provider in Settings).")
-        if not (self._client or self.groq_key or self.openai_key or self.ollama_host):
+        if not (self._client or self.groq_key or self.openai_key or self._ollama_reachable()):
             return ("⚠️ No AI provider is set up yet. Open Settings → AI providers (or the Setup wizard) "
                     "and add a key, or install Ollama for offline use.")
-        return ("Sir, every AI provider is unavailable right now (Gemini, the cloud fallbacks and "
-                "local Ollama). I will retry them automatically in a moment.")
+        return ("⚠️ I couldn't reach any AI service just now. Check your internet connection; "
+                "I'll try again automatically in a moment.")
 
     def _ollama_reachable(self) -> bool:
         """Fast 1.5-second socket check before attempting a slow completion."""

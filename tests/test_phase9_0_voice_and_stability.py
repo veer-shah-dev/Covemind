@@ -186,7 +186,7 @@ def test_voice_listen_endpoint(test_setup):
 
 
 def test_tasks_reset_state_endpoint(test_setup):
-    """Verifies POST /tasks/reset-state cancels tasks, clears session histories, and purges test reminders."""
+    """Verifies POST /tasks/reset-state cancels tasks and clears session histories, but never deletes reminders."""
     client = test_setup["client"]
     headers = test_setup["headers"]
 
@@ -204,13 +204,11 @@ def test_tasks_reset_state_endpoint(test_setup):
     data = res.json()
     assert data["success"] is True
 
-    # Verify reminders.json is cleansed of test entries
+    # Reminders are the owner's data: reset leaves every one of them alone.
     with open(REMINDERS_FILE, "r", encoding="utf-8") as f:
         remaining = json.load(f)
     remaining_titles = [r.get("title") for r in remaining]
-    assert "Test Reminder" not in remaining_titles
-    assert "Verifier Test" not in remaining_titles
-    assert "Real Reminder" in remaining_titles
+    assert remaining_titles == ["Test Reminder", "Verifier Test", "Real Reminder"]
 
 
 def test_diagnostics_flags_mock_and_placeholder_keys(test_setup, monkeypatch):

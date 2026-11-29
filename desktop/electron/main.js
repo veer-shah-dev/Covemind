@@ -210,6 +210,14 @@ function quitApp() {
   app.quit()
 }
 
+// Full restart (window + backend). Closing the window only hides it to the tray, so people need
+// a real way to restart when something gets stuck.
+function restartApp() {
+  isQuitting = true
+  app.relaunch()
+  app.quit()
+}
+
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(iconPath()).resize({ width: 16, height: 16 }))
   tray.setToolTip('Covemind')
@@ -219,6 +227,7 @@ function createTray() {
       { label: `Show / hide  (${HOTKEY.replace('CommandOrControl', 'Ctrl')})`, click: toggleWindow },
       { type: 'separator' },
       { label: 'Open logs folder', click: () => shell.openPath(logsDir()) },
+      { label: 'Restart Covemind', click: restartApp },
       { label: 'Quit Covemind', click: quitApp },
     ])
   )

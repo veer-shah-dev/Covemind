@@ -516,6 +516,7 @@ async def websocket_jarvis(ws: WebSocket):
     Handles UI state streaming, text streaming, and execution feeds.
     """
     await ws_manager.connect(ws)
+    chat_task: Optional[asyncio.Task] = None
 
     # Check query params for token at initial connection time
     query_token = ws.query_params.get("token", "").replace("Bearer ", "").strip()
@@ -571,43 +572,22 @@ async def websocket_jarvis(ws: WebSocket):
                 if not message:
                     continue
 
-                # Server-derived session identity
-                session_id = ws_manager.get_session_id(ws)
-                user_id = ws_manager.get_user_id(ws)
-                store_mem = data.get("store", True)
-                brain = _get_brain()
-                from core.brain.task_model import ExecutionContext
-                import threading
-                cancel_token = threading.Event()
-                ctx = ExecutionContext(
-                    session_id=session_id,
-                    user_id=user_id,
-                    store_memory=store_mem,
-                    cancellation_token=cancel_token
-                )
-                ws_manager.register_active_task(session_id, ctx)
-                try:
-                    await ws_manager.send_status_to_session(session_id, "THINKING")
-                    async for chunk in brain.process_input_stream(message, interrupt_event=cancel_token, context=ctx):
-                        if cancel_token.is_set():
-                            break
-                        # LLM tokens are pushed by the StreamingManager itself. Everything else
-                        # (instant answers, tool results, errors) must be forwarded here, or the
-                        # app never shows the reply.
-                        if chunk and not ctx.streamed_via_socket:
-                            if chunk.startswith("[PLANNING]"):
-                                await ws_manager.send_status_to_session(session_id, "THINKING")
-                            else:
-                                await ws_manager.send_chunk_to_session(session_id, chunk)
-                        await asyncio.sleep(0)
-                        
-                    await ws_manager.send_stream_end_to_session(session_id)
-                except Exception as e:
-                    await ws_manager.send_status_to_session(session_id, "ERROR")
-                    await ws.send_json({"error": str(e)})
-                finally:
-                    await ws_manager.send_status_to_session(session_id, "IDLE")
-                    ws_manager.unregister_active_task(session_id)
+                if chat_task is not None and not chat_task.done():
+                    await ws.send_json({
+                        "type": "BUSY",
+                        "error": "I'm still working on your last request. Wait for it to finish or press Stop.",
+                    })
+                    continue
+
+                # Run the request as its own task so this loop keeps reading the socket: the
+                # owner's answer to a permission prompt, or Stop, must get through mid-request.
+                chat_task = asyncio.create_task(_run_ws_chat(
+                    ws,
+                    message,
+                    session_id=ws_manager.get_session_id(ws),
+                    user_id=ws_manager.get_user_id(ws),
+                    store_memory=data.get("store", True),
+                ))
 
             elif cmd == "interrupt":
                 if not ws_manager.is_authenticated(ws):
@@ -709,6 +689,62 @@ async def websocket_jarvis(ws: WebSocket):
             await ws.close()
         except Exception:
             pass
+    finally:
+        # Window closed mid-request: stop the work instead of leaving it running unattended.
+        if chat_task is not None and not chat_task.done():
+            sid = ws_manager.get_session_id(ws)
+            if sid:
+                ws_manager.cancel_active_task(sid, "Connection closed")
+            chat_task.cancel()
+
+
+async def _run_ws_chat(ws: WebSocket, message: str, *, session_id: str, user_id: str, store_memory: bool) -> None:
+    """One chat request from the desktop app, streamed back over its WebSocket."""
+    import threading
+
+    from core.brain.task_model import ExecutionContext
+
+    cancel_token = threading.Event()
+    ctx = ExecutionContext(
+        session_id=session_id,
+        user_id=user_id,
+        store_memory=store_memory,
+        cancellation_token=cancel_token,
+    )
+    ws_manager.register_active_task(session_id, ctx)
+    try:
+        await ws_manager.send_status_to_session(session_id, "THINKING")
+        brain = _get_brain()
+        async for chunk in brain.process_input_stream(message, interrupt_event=cancel_token, context=ctx):
+            if cancel_token.is_set():
+                break
+            # LLM tokens are pushed by the StreamingManager itself. Everything else (instant
+            # answers, tool results, errors) must be forwarded here, or the app never shows it.
+            if chunk and not ctx.streamed_via_socket:
+                if chunk.startswith("[PLANNING]"):
+                    await ws_manager.send_status_to_session(session_id, "THINKING")
+                else:
+                    await ws_manager.send_chunk_to_session(session_id, chunk)
+            await asyncio.sleep(0)
+        await ws_manager.send_stream_end_to_session(session_id)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        error_log.error(f"Chat request failed: {e}", exc_info=True)
+        await ws_manager.send_status_to_session(session_id, "ERROR")
+        try:
+            await ws.send_json({
+                "error": "Something went wrong while working on that. Please try again; "
+                         "if it keeps happening, Settings → Export diagnostics helps us fix it.",
+            })
+        except Exception:
+            pass
+    finally:
+        try:
+            await ws_manager.send_status_to_session(session_id, "IDLE")
+        except Exception:
+            pass
+        ws_manager.unregister_active_task(session_id)
 
 
 # ─── History Routes ───────────────────────────────────────────────────────────
@@ -939,21 +975,7 @@ async def reset_task_state(auth: AuthRequired):
     except Exception as e:
         log.warning(f"Error resetting brain in reset-state: {e}")
 
-    # 3. Clean stuck test reminders from reminders.json
-    try:
-        from tools.everyday_tools import REMINDERS_FILE, _reminders_lock
-        with _reminders_lock:
-            if REMINDERS_FILE.exists():
-                with open(REMINDERS_FILE, "r", encoding="utf-8") as f:
-                    rems = json.load(f)
-                cleaned = [
-                    r for r in rems
-                    if not any(k in r.get("title", "") for k in ("Test Reminder", "Verifier Test", "Meeting"))
-                ]
-                with open(REMINDERS_FILE, "w", encoding="utf-8") as f:
-                    json.dump(cleaned, f, indent=2)
-    except Exception as e:
-        log.warning(f"Error cleaning reminders in reset-state: {e}")
+    # (Reminders are the owner's data: reset never deletes them.)
 
     return SuccessResponse(message="State reset successfully. Active tasks cancelled, session histories cleared, and test reminders purged.")
 
@@ -1484,7 +1506,8 @@ async def put_settings_route(body: dict, auth: AuthRequired):
         updated = update_settings(body)
     except ValidationError as e:
         raise HTTPException(status_code=422, detail=e.errors(include_url=False, include_context=False))
-    return {"settings": updated.model_dump(), "note": "Restart Covemind to apply provider or model changes."}
+    _reload_ai_providers()
+    return {"settings": updated.model_dump(), "note": "Saved."}
 
 
 @app.put("/settings/secrets", tags=["Settings"])
@@ -1497,7 +1520,8 @@ async def put_secret_route(body: SecretUpdateRequest, auth: AuthRequired):
     if backend is None:
         raise HTTPException(status_code=503, detail="No credential vault is available on this system.")
     audit_log.info({"event": "SECRET_UPDATED", "name": body.name, "backend": backend, "timestamp": _ts()})
-    return {"stored": True, "backend": backend, "note": "Restart Covemind to use the new key."}
+    _reload_ai_providers()
+    return {"stored": True, "backend": backend, "note": "Saved. Covemind is using it now."}
 
 
 @app.delete("/settings/secrets/{name}", tags=["Settings"])
@@ -1508,7 +1532,18 @@ async def delete_secret_route(name: str, auth: AuthRequired):
         raise HTTPException(status_code=400, detail=f"Unknown secret '{name}'.")
     removed = delete_secret(name)
     audit_log.info({"event": "SECRET_DELETED", "name": name, "removed": removed, "timestamp": _ts()})
+    _reload_ai_providers()
     return {"removed": removed}
+
+
+def _reload_ai_providers() -> None:
+    """Apply changed keys / provider settings to the running assistant (no restart needed)."""
+    engine = getattr(_brain, "reasoning", None)
+    if engine is not None and hasattr(engine, "reload_credentials"):
+        try:
+            engine.reload_credentials()
+        except Exception as e:
+            error_log.error(f"Could not reload AI providers: {e}")
 
 
 # ─── Onboarding & Diagnostics Routes ──────────────────────────────────────────

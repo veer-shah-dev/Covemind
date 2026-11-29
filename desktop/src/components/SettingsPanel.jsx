@@ -172,7 +172,7 @@ export default function SettingsPanel({ isOpen, token, onClose }) {
             </select>
           </label>
           <p className="text-[11px] text-gray-500">
-            If the main AI is unavailable, Covemind automatically uses the others you configured, then local Ollama. Model changes apply after a restart.
+            If the main AI is unavailable, Covemind automatically uses the others you configured, then local Ollama. Changes apply right away.
           </p>
         </Section>
 

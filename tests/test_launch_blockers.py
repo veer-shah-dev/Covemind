@@ -206,3 +206,142 @@ def test_open_application_refuses_network_paths_and_scripts(target):
         out = open_application(target)
     start.assert_not_called()
     assert "not allowed" in out.lower()
+
+
+# ─── B2: the owner can answer a permission prompt while the request is running ──
+
+class _AsksPermissionBrain:
+    """Fake brain whose request needs the owner's OK halfway through, like a real file write."""
+
+    async def process_input_stream(self, message, interrupt_event=None, context=None):
+        import asyncio
+
+        from core.brain.task_model import current_execution_context
+        from core.security import RiskLevel, guard as _guard
+
+        current_execution_context.set(context)
+        approved, _reason = await asyncio.to_thread(
+            _guard._confirmation_handler, "write_file", {"path": "notes.txt"}, RiskLevel.MODERATE_RISK
+        )
+        yield f"approved={approved}"
+
+
+def test_permission_can_be_answered_over_the_same_socket(local_token):
+    import time
+
+    from api import server
+
+    with TestClient(app) as live:
+        original = server._brain
+        server.set_server_brain(_AsksPermissionBrain())
+        try:
+            bearer = live.post("/auth/local", json={"token": local_token}).json()["access_token"]
+            with live.websocket_connect("/ws/jarvis") as ws:
+                ws.send_json({"command": "auth", "token": bearer})
+                while ws.receive_json().get("type") != "AUTH_SUCCESS":
+                    pass
+                ws.send_json({"command": "chat", "message": "save a note"})
+
+                started = time.monotonic()
+                conf_id = None
+                while conf_id is None:
+                    msg = ws.receive_json()
+                    if msg.get("type") == "WAITING_FOR_CONFIRMATION":
+                        conf_id = msg["confirmation_id"]
+                ws.send_json({"command": "confirm", "confirmation_id": conf_id, "approved": True})
+
+                reply = ""
+                while "approved=" not in reply:
+                    msg = ws.receive_json()
+                    reply += str(msg.get("chunk") or msg.get("content") or msg.get("text") or "")
+                assert "approved=True" in reply
+                assert time.monotonic() - started < 10, "approval must arrive long before the 60 s timeout"
+        finally:
+            server._brain = original
+
+
+# ─── B3: deleting never blocks on the console and goes to the Recycle Bin ─────
+
+def test_safe_delete_never_reads_the_console_and_uses_recycle_bin(tmp_path, monkeypatch):
+    from tools import file_tools
+
+    target = tmp_path / "old-notes.txt"
+    target.write_text("synthetic", encoding="utf-8")
+    recycled = []
+
+    def fail_input(*_a, **_k):
+        raise AssertionError("safe_delete_file must not read from the console")
+
+    monkeypatch.setattr("builtins.input", fail_input)
+    monkeypatch.setattr(file_tools, "_send_to_recycle_bin", lambda p: recycled.append(p))
+    out = file_tools.safe_delete_file(str(target))
+    assert recycled == [target.resolve()]
+    assert "recycle bin" in out.lower()
+
+
+def test_safe_delete_refuses_secret_files(tmp_path, monkeypatch):
+    from tools import file_tools
+
+    secret = tmp_path / ".env"
+    secret.write_text("SYNTHETIC=1", encoding="utf-8")
+    monkeypatch.setattr(file_tools, "_send_to_recycle_bin", lambda p: (_ for _ in ()).throw(AssertionError("must not delete")))
+    out = file_tools.safe_delete_file(str(secret))
+    assert "not allowed" in out.lower() or "restricted" in out.lower()
+    assert secret.exists()
+
+
+# ─── B4: a key saved in Settings works immediately, no restart ────────────────
+
+def test_engine_picks_up_a_new_key_without_restart():
+    from core.brain.reasoning_engine import ReasoningEngine
+    from core.secrets_store import delete_secret, set_secret
+
+    engine = ReasoningEngine()
+    assert not engine.groq_key
+    set_secret("GROQ_API_KEY", "gsk_" + "s" * 40)
+    try:
+        engine.reload_credentials()
+        assert engine.groq_key == "gsk_" + "s" * 40
+    finally:
+        delete_secret("GROQ_API_KEY")
+
+
+def test_saving_a_key_reloads_the_running_brain(local_token):
+    from types import SimpleNamespace
+
+    from api import server
+    from core.brain.reasoning_engine import ReasoningEngine
+    from core.secrets_store import delete_secret
+
+    engine = ReasoningEngine()
+    client = TestClient(app)
+    original = server._brain
+    server.set_server_brain(SimpleNamespace(reasoning=engine))
+    try:
+        bearer = client.post("/auth/local", json={"token": local_token}).json()["access_token"]
+        res = client.put("/settings/secrets", json={"name": "GROQ_API_KEY", "value": "gsk_" + "t" * 40},
+                         headers={"Authorization": f"Bearer {bearer}"})
+        assert res.status_code == 200
+        assert "restart" not in res.json().get("note", "").lower()
+        assert engine.groq_key == "gsk_" + "t" * 40
+    finally:
+        server._brain = original
+        delete_secret("GROQ_API_KEY")
+
+
+# ─── B5: "Use local AI" works with Ollama's standard address ──────────────────
+
+def test_ollama_host_defaults_to_the_standard_local_address(monkeypatch):
+    from core import config
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    assert config.get_ollama_host() == "http://127.0.0.1:11434"
+
+
+# ─── B6: reset never deletes the owner's own reminders ────────────────────────
+
+def test_reset_keeps_reminders_titled_meeting():
+    import inspect
+
+    from api import server
+    source = inspect.getsource(server)
+    assert '"Meeting"' not in source, "test-data cleanup must not run against real reminders"

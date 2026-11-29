@@ -199,43 +199,39 @@ def list_directory(path: str = ".") -> str:
         return f"Error listing directory: {str(e)}"
 
 
+def _send_to_recycle_bin(path: Path) -> None:
+    """Move a file or folder to the Windows Recycle Bin (restorable). Raises on failure."""
+    from win32com.shell import shell, shellcon  # pywin32
+
+    flags = shellcon.FOF_ALLOWUNDO | shellcon.FOF_NOCONFIRMATION | shellcon.FOF_SILENT | shellcon.FOF_NOERRORUI
+    result, aborted = shell.SHFileOperation((0, shellcon.FO_DELETE, str(path), None, flags, None, None))
+    if result != 0 or aborted:
+        raise OSError(f"Windows could not move it to the Recycle Bin (code {result}).")
+
+
 def safe_delete_file(path: str) -> str:
     """
-    Safely delete a file or empty directory. Always requires explicit owner confirmation.
+    Move a file or folder to the Recycle Bin, so it can be restored. The security guard always
+    asks the owner first (this tool is registered with requires_confirmation).
 
     Args:
-        path: Path to the file or directory to delete.
+        path: Path to the file or folder to delete.
     """
     path = os.path.expandvars(os.path.expanduser(path))
     resolved = Path(path).resolve()
 
-    if _is_restricted(str(resolved)):
+    if _is_restricted(str(resolved)) or _is_sensitive(str(resolved)):
         guard.log_file_access("DELETE_BLOCKED", str(resolved), allowed=False)
-        return f"Error: Deleting '{resolved}' is restricted for security reasons."
+        return f"Error: Deleting '{resolved}' is not allowed (it is a protected or private location)."
 
     if not resolved.exists():
         return f"Error: '{resolved}' does not exist."
 
-    # Always gate deletions — show confirmation prompt
-    print(f"\n⚠️  Covemind wants to DELETE: {resolved}")
-    print(f"   Type: {'Directory' if resolved.is_dir() else 'File'}")
     try:
-        approval = input("   Confirm deletion? (yes/no): ").strip().lower()
-    except (EOFError, KeyboardInterrupt):
-        approval = "no"
-
-    if approval not in ("yes", "y"):
-        guard.log_file_access("DELETE_DENIED", str(resolved), allowed=False)
-        return "Deletion cancelled by owner."
-
-    try:
-        if resolved.is_dir():
-            shutil.rmtree(resolved)
-        else:
-            resolved.unlink()
+        _send_to_recycle_bin(resolved)
         guard.log_file_access("DELETE", str(resolved), allowed=True)
-        log.info(f"File/Dir deleted: {resolved}")
-        return f"Successfully deleted '{resolved}'."
+        log.info(f"Moved to Recycle Bin: {resolved}")
+        return f"Moved '{resolved}' to the Recycle Bin. You can restore it from there."
     except Exception as e:
         return f"Error deleting '{path}': {str(e)}"
 
