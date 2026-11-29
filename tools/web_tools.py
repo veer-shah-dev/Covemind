@@ -132,9 +132,34 @@ def _public_url_problem(url: str) -> Optional[str]:
         return None  # unresolvable: let the request fail normally
     for info in infos:
         ip = ipaddress.ip_address(info[4][0].split("%")[0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+        # Only normal internet addresses: this excludes loopback, private LAN ranges, link-local
+        # (cloud metadata), carrier-grade NAT (100.64/10, e.g. Tailscale) and reserved ranges.
+        if not ip.is_global or ip.is_multicast:
             return "addresses on this computer or your local network are not allowed"
     return None
+
+
+def safe_public_get(session, url: str, timeout: int = 15):
+    """
+    GET a public web page, refusing local/private addresses, including after redirects.
+    Returns (response, error_message); exactly one of them is None.
+    """
+    from urllib.parse import urljoin
+
+    problem = _public_url_problem(url)
+    if problem:
+        return None, f"That web address is not allowed ({problem})."
+    current = url
+    for _ in range(6):
+        response = session.get(current, timeout=timeout, allow_redirects=False)
+        if response.status_code in (301, 302, 303, 307, 308) and response.headers.get("location"):
+            current = urljoin(current, response.headers["location"])
+            problem = _public_url_problem(current)
+            if problem:
+                return None, f"The page redirected to an address that is not allowed ({problem})."
+            continue
+        return response, None
+    return None, "The page redirected too many times."
 
 
 def fetch_webpage(url: str, max_chars: int = 8_000) -> str:
@@ -150,23 +175,12 @@ def fetch_webpage(url: str, max_chars: int = 8_000) -> str:
         return "Error: requests is not installed. Run: pip install requests"
 
     log.info(f"Fetching webpage: {url}")
-    problem = _public_url_problem(url)
-    if problem:
-        return f"Error: That web address is not allowed ({problem})."
     try:
         session = _get_session()
-        # Follow redirects by hand so a public page can't bounce us to a local address.
-        current = url
-        for _ in range(6):
-            response = session.get(current, timeout=15, allow_redirects=False)
-            if response.status_code in (301, 302, 303, 307, 308) and response.headers.get("location"):
-                from urllib.parse import urljoin
-                current = urljoin(current, response.headers["location"])
-                problem = _public_url_problem(current)
-                if problem:
-                    return f"Error: The page redirected to an address that is not allowed ({problem})."
-                continue
-            break
+        # Redirects are followed by hand so a public page can't bounce us to a local address.
+        response, refused = safe_public_get(session, url, timeout=15)
+        if refused:
+            return f"Error: {refused}"
         response.raise_for_status()
 
         content_type = response.headers.get("content-type", "")

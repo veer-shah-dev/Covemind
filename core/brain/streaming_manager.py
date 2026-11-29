@@ -76,6 +76,11 @@ class StreamingManager:
         
         try:
             loop = asyncio.get_running_loop()
+            # Executor threads don't inherit contextvars. The model calls our tools from inside
+            # next(stream), so run every step in this request's context: tools then know the
+            # owning session (permission prompts) and the turn's security state (taint tracking).
+            import contextvars
+            request_ctx = contextvars.copy_context()
             
             # ReasoningEngine.stream_message is synchronous, so we run it in an executor/thread pool
             # to prevent it from blocking the async event loop.
@@ -90,7 +95,7 @@ class StreamingManager:
                         enriched_prompt, system_prompt, raw_message=user_input
                     )
             
-            gen = await loop.run_in_executor(None, run_stream)
+            gen = await loop.run_in_executor(None, request_ctx.run, run_stream)
             
             def get_next_token():
                 try:
@@ -115,7 +120,7 @@ class StreamingManager:
                     break
 
                 # Fetch next chunk in a non-blocking executor thread
-                chunk = await loop.run_in_executor(None, get_next_token)
+                chunk = await loop.run_in_executor(None, request_ctx.run, get_next_token)
                 if chunk is None:
                     break
 

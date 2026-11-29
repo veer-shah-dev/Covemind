@@ -540,7 +540,9 @@ class ToolRouter:
             call_kwargs["deadline"] = time.time() + timeout_sec
 
         try:
-            future = self._worker_pool.submit(schema.callable, **call_kwargs)
+            # Worker threads don't inherit contextvars: run the tool in this request's context.
+            import contextvars
+            future = self._worker_pool.submit(contextvars.copy_context().run, schema.callable, **call_kwargs)
             if is_affine and affine_key:
                 self._session_affine_running[affine_key] = future
 

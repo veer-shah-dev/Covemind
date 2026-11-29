@@ -1102,7 +1102,10 @@ def read_and_summarize_webpage(
                 "Chrome/124.0 Safari/537.36"
             )
         })
-        resp = session.get(clean_url, timeout=15, allow_redirects=True)
+        from tools.web_tools import safe_public_get
+        resp, refused = safe_public_get(session, clean_url, timeout=15)
+        if refused:
+            return {"success": False, "error": refused}
         resp.raise_for_status()
 
         soup = BeautifulSoup(resp.text, "html.parser")

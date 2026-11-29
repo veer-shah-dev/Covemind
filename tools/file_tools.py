@@ -209,6 +209,37 @@ def _send_to_recycle_bin(path: Path) -> None:
         raise OSError(f"Windows could not move it to the Recycle Bin (code {result}).")
 
 
+_RECYCLE_LIMIT_BYTES = 1024 ** 3  # stay well under typical Recycle Bin size limits
+
+
+def _recycle_bin_problem(path: Path) -> Optional[str]:
+    """Why Windows would delete this permanently instead of recycling it, or None if it's fine."""
+    try:
+        import win32file  # pywin32
+        root = os.path.splitdrive(str(path))[0] + "\\"
+        if win32file.GetDriveType(root) != win32file.DRIVE_FIXED:
+            return "it is on a USB, network or other removable drive"
+    except Exception:
+        pass
+    total = 0
+    try:
+        if path.is_file():
+            total = path.stat().st_size
+        else:
+            for dirpath, _dirs, files in os.walk(path):
+                for name in files:
+                    total += os.path.getsize(os.path.join(dirpath, name))
+                    if total > _RECYCLE_LIMIT_BYTES:
+                        break
+                if total > _RECYCLE_LIMIT_BYTES:
+                    break
+    except OSError:
+        pass
+    if total > _RECYCLE_LIMIT_BYTES:
+        return "it is larger than 1 GB"
+    return None
+
+
 def safe_delete_file(path: str) -> str:
     """
     Move a file or folder to the Recycle Bin, so it can be restored. The security guard always
@@ -226,6 +257,11 @@ def safe_delete_file(path: str) -> str:
 
     if not resolved.exists():
         return f"Error: '{resolved}' does not exist."
+
+    problem = _recycle_bin_problem(resolved)
+    if problem:
+        return (f"I didn't delete '{resolved}': {problem}, so Windows would delete it permanently "
+                "instead of moving it to the Recycle Bin. Delete it yourself in File Explorer if you're sure.")
 
     try:
         _send_to_recycle_bin(resolved)

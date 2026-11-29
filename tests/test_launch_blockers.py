@@ -419,3 +419,92 @@ def test_permission_card_describes_the_action(tool, args, expected):
 def test_unknown_tool_still_gets_a_readable_description():
     from core.security import describe_action
     assert describe_action("some_new_tool", {}) == "Use the “some new tool” tool"
+
+
+# ─── Streamed chats keep the request context (taint + permission prompts) ─────
+
+def test_tools_called_during_a_streamed_reply_see_the_request_context():
+    """Gemini runs our tools from inside next(stream) on executor threads; they must still see the
+    owning session (for permission prompts) and the turn's security state (for taint tracking)."""
+    import asyncio
+
+    from core.brain.streaming_manager import StreamingManager
+    from core.brain.task_model import (
+        ExecutionContext, current_execution_context, current_turn_security, new_turn_security_state,
+    )
+
+    seen = {}
+
+    class FakeEngine:
+        def stream_message(self, *_a, **_k):
+            def gen():
+                seen["session"] = getattr(current_execution_context.get(), "session_id", None)
+                seen["turn_sec"] = current_turn_security.get()
+                yield "ok"
+            return gen()
+
+    async def run():
+        ctx = ExecutionContext(session_id="sess_stream_test", user_id="owner", store_memory=False)
+        current_execution_context.set(ctx)
+        current_turn_security.set(new_turn_security_state())
+        mgr = StreamingManager(reasoning_engine=FakeEngine())
+        return [c async for c in mgr.stream_response("hi", "hi", "sys", store_memory=False, context=ctx)]
+
+    asyncio.run(run())
+    assert seen["session"] == "sess_stream_test"
+    assert isinstance(seen["turn_sec"], dict)
+
+
+def test_tool_worker_threads_keep_the_request_context():
+    from core.brain.task_model import ExecutionContext, current_execution_context
+    from core.brain.tool_router import ToolRouter
+    from core.security import RiskLevel
+
+    seen = {}
+
+    def probe_tool() -> str:
+        """Report which session this tool call belongs to."""
+        seen["session"] = getattr(current_execution_context.get(), "session_id", None)
+        return "ok"
+
+    router = ToolRouter()
+    router.register_callable(probe_tool, category="test", risk_level=RiskLevel.READ_ONLY)
+    token = current_execution_context.set(ExecutionContext(session_id="sess_worker_test", user_id="owner"))
+    try:
+        router.execute_tool("probe_tool", {}, interactive=False)
+    finally:
+        current_execution_context.reset(token)
+    assert seen["session"] == "sess_worker_test"
+
+
+@pytest.mark.parametrize("url", ["http://127.0.0.1:7799/", "http://192.168.0.1/admin", "http://100.64.1.1/"])
+def test_read_and_summarize_webpage_refuses_local_addresses(url):
+    from unittest.mock import patch
+
+    from tools.everyday_tools import read_and_summarize_webpage
+    with patch("requests.Session.get") as get:
+        res = read_and_summarize_webpage(url)
+    get.assert_not_called()
+    assert res["success"] is False and "not allowed" in res["error"].lower()
+
+
+def test_fetch_webpage_refuses_cgnat_addresses():
+    from unittest.mock import patch
+
+    from tools.web_tools import fetch_webpage
+    with patch("tools.web_tools._get_session") as session:
+        out = fetch_webpage("http://100.64.1.1/")
+    session.return_value.get.assert_not_called()
+    assert "not allowed" in out.lower()
+
+
+def test_delete_refuses_when_recycle_bin_cannot_hold_it(tmp_path, monkeypatch):
+    from tools import file_tools
+
+    target = tmp_path / "video.mkv"
+    target.write_text("synthetic", encoding="utf-8")
+    monkeypatch.setattr(file_tools, "_send_to_recycle_bin", lambda p: (_ for _ in ()).throw(AssertionError("must not delete")))
+
+    monkeypatch.setattr(file_tools, "_recycle_bin_problem", lambda p: "it is on a USB or network drive")
+    out = file_tools.safe_delete_file(str(target))
+    assert target.exists() and "recycle bin" in out.lower() and "usb" in out.lower()
