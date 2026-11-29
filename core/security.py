@@ -339,9 +339,9 @@ class OwnerAuth:
     def verify_pin(self, pin: str) -> bool:
         """Verify the provided PIN against the stored hash."""
         if not PIN_FILE.exists():
-            log.warning("No PIN file found — owner auth skipped (first-run mode)")
-            self._authenticated = True
-            return True
+            # Fail closed: "no PIN" must never mean "anyone is the owner". First-run sessions come
+            # from the per-launch local token (/auth/local) instead.
+            return False
 
         stored = PIN_FILE.read_text(encoding="utf-8").strip()
 

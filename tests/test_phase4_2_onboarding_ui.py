@@ -128,14 +128,11 @@ def test_onboarding_diagnostics_endpoint(onboarding_test_setup):
 def test_onboarding_diagnostics_unauthenticated(onboarding_test_setup):
     """
     GET /onboarding/diagnostics:
-    Must be accessible without credentials during first-run setup or initial launch.
+    Requires a session even on first run (the desktop app gets one from its local token).
     """
     client = onboarding_test_setup["client"]
     resp = client.get("/onboarding/diagnostics")
-    assert resp.status_code == 200
-    data = resp.json()
-    assert isinstance(data["all_ready"], bool)
-    assert "diagnostics" in data
+    assert resp.status_code == 401
 
 
 def test_onboarding_configure_name_and_city(onboarding_test_setup):
@@ -222,12 +219,11 @@ def test_onboarding_configure_requires_auth_when_pin_set(onboarding_test_setup):
     When PIN is configured on the machine, unauthenticated callers are rejected with 401.
     """
     client = onboarding_test_setup["client"]
-    if PIN_FILE.exists():
-        resp = client.post(
-            "/onboarding/configure",
-            json={"user_name": "Attacker"}
-        )
-        assert resp.status_code == 401
+    resp = client.post(
+        "/onboarding/configure",
+        json={"user_name": "Attacker"}
+    )
+    assert resp.status_code == 401
 
 
 def test_tasks_reminders_endpoints(onboarding_test_setup):

@@ -1,7 +1,7 @@
 // ─── Covemind desktop shell ────────────────────────────────────────────────────
 // Starts the Covemind backend as a private child process, shows the app window, lives in the
 // system tray, and shuts the backend down when you quit.
-import { app, BrowserWindow, globalShortcut, ipcMain, Tray, Menu, nativeImage, shell } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Tray, Menu, nativeImage, shell } from 'electron'
 import path from 'path'
 import fs from 'fs'
 import net from 'net'
@@ -101,14 +101,24 @@ function portInUse(port) {
 }
 
 async function startBackend() {
-  if (await portInUse(API_PORT)) return 'external' // started outside the app (e.g. Start_Jarvis.bat): PIN login
+  if (await portInUse(API_PORT)) {
+    // Development: a backend started by hand (Start_Jarvis.bat) is fine, it needs a PIN to sign in.
+    // Installed app: never talk to a process we did not start; it could be anything listening there.
+    return app.isPackaged ? 'blocked' : 'external'
+  }
   const { cmd, args, cwd } = backendCommand()
   fs.mkdirSync(logsDir(), { recursive: true })
   const log = fs.createWriteStream(path.join(logsDir(), 'backend.log'), { flags: 'a' })
   log.write(`\n=== ${new Date().toISOString()} starting backend ===\n`)
   backend = spawn(cmd, args, {
     cwd,
-    env: { ...process.env, JARVIS_LOCAL_TOKEN: LOCAL_TOKEN, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' },
+    env: {
+      ...process.env,
+      JARVIS_LOCAL_TOKEN: LOCAL_TOKEN,
+      JARVIS_PARENT_PID: String(process.pid), // backend exits if the app disappears without stopping it
+      PYTHONUNBUFFERED: '1',
+      PYTHONIOENCODING: 'utf-8',
+    },
     windowsHide: true,
   })
   backend.stdout.pipe(log)
@@ -258,7 +268,23 @@ ipcMain.on('app-quit', (event) => {
 
 // ─── Lifecycle ───────────────────────────────────────────────────────────────
 app.whenReady().then(async () => {
-  await startBackend()
+  let mode = await startBackend()
+  while (mode === 'blocked') {
+    const { response } = await dialog.showMessageBox({
+      type: 'warning',
+      title: 'Covemind can’t start',
+      message: `Another program is already using port ${API_PORT}, which Covemind needs.`,
+      detail: 'This is usually an older copy of Covemind that did not close properly. Close it in Task Manager (or restart your PC), then choose Try again.',
+      buttons: ['Try again', 'Quit'],
+      defaultId: 0,
+      cancelId: 1,
+    })
+    if (response === 1) {
+      app.quit()
+      return
+    }
+    mode = await startBackend()
+  }
   createWindow()
   createTray()
   registerHotkey()

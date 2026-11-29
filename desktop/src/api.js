@@ -78,10 +78,23 @@ export async function waitForBackend({ timeoutMs = 90000, intervalMs = 1000, onT
   return false
 }
 
-/** Desktop app: log in with the per-launch secret shared by Electron (no PIN needed). */
+/** Browser launched by main.py: the per-launch secret arrives in the URL fragment. Read it once. */
+function takeFragmentToken() {
+  const match = /(?:^|[#&])local=([0-9a-f]{32,128})/i.exec(window.location.hash || '')
+  if (!match) return null
+  try {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  } catch {
+    /* keep going even if history is unavailable */
+  }
+  return match[1]
+}
+
+/** Log in with the per-launch secret: from Electron (desktop app) or the launch URL (browser). */
 export async function loginWithLocalToken() {
-  if (!window.jarvis || typeof window.jarvis.getLocalToken !== 'function') return null
-  const secret = await window.jarvis.getLocalToken()
+  let secret = null
+  if (window.jarvis && typeof window.jarvis.getLocalToken === 'function') secret = await window.jarvis.getLocalToken()
+  if (!secret) secret = takeFragmentToken()
   if (!secret) return null
   try {
     const data = await api('/auth/local', { method: 'POST', body: { token: secret } })

@@ -258,6 +258,12 @@ _login_throttle: dict = {"failures": 0, "locked_until": 0.0}
 async def login(body: AuthRequest):
     """Authenticate with the owner PIN. Returns a JWT access token."""
     import time as _time
+    if not owner_auth.is_pin_set():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="No PIN is set on this PC. Open Covemind from its desktop shortcut, "
+                   "or set a PIN in Settings to use it from a browser.",
+        )
     now = _time.monotonic()
     if now < _login_throttle["locked_until"]:
         wait_s = int(_login_throttle["locked_until"] - now) + 1
@@ -288,24 +294,11 @@ async def login(body: AuthRequest):
 @app.post("/auth/set-pin", response_model=SuccessResponse, tags=["Auth"])
 async def set_pin(body: SetPinRequest, credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme)):
     """
-    Set or change the owner PIN.
-    First-run: no auth required. Subsequent calls require Bearer token.
+    Set or change the owner PIN. Always requires a session: on first run that session comes from
+    the desktop app's per-launch local token, so no other program can claim the PIN first.
     """
-    from core.security import PIN_FILE
-    if PIN_FILE.exists():
-        if not credentials:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Authentication required to change existing owner PIN.",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        from api.auth import decode_token
-        if not decode_token(credentials.credentials):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid or expired token.",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
+    from api.auth import require_session
+    require_session(credentials, "Sign in first to set or change the PIN.")
 
     if body.new_pin != body.confirm_pin:
         raise HTTPException(status_code=400, detail="PINs do not match.")
@@ -1628,12 +1621,10 @@ async def get_onboarding_diagnostics(
 ):
     """
     Returns real-time readiness checks for LLM, Voice STT, Voice TTS, Browser, and OCR.
-    Accessible without credentials on initial setup or with Bearer token.
+    Requires a session (the desktop app has one from first launch).
     """
-    from core.security import PIN_FILE
-    if PIN_FILE.exists() and credentials:
-        from api.auth import decode_token
-        decode_token(credentials.credentials)
+    from api.auth import require_session
+    require_session(credentials)
     data = await asyncio.to_thread(_check_diagnostics_internal)
     return OnboardingDiagnosticsResponse(**data)
 
@@ -1645,23 +1636,10 @@ async def configure_onboarding(
 ):
     """
     Allows first-run configuration of user name, preferred city, API key, and Owner PIN.
-    If an Owner PIN is already configured, authentication is strictly required.
+    Always requires a session (the desktop app has one from first launch).
     """
-    from core.security import PIN_FILE
-    if PIN_FILE.exists():
-        if not credentials:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Authentication required to modify existing system configuration.",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        from api.auth import decode_token
-        if not decode_token(credentials.credentials):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid or expired token.",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
+    from api.auth import require_session
+    require_session(credentials, "Sign in first to change setup.")
 
     configured_items: list[str] = []
     from core.paths import user_preferences_file

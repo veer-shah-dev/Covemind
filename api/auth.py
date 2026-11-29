@@ -137,6 +137,31 @@ def revoke_token(token: str) -> None:
     })
 
 
+def ensure_local_token() -> str:
+    """
+    Per-launch secret accepted by /auth/local. The desktop app passes one in JARVIS_LOCAL_TOKEN;
+    a standalone launch (main.py) generates its own and hands it to the browser in the URL fragment,
+    which is never sent over HTTP.
+    """
+    token = os.environ.get("JARVIS_LOCAL_TOKEN", "")
+    if len(token) < 32:
+        token = secrets.token_hex(32)
+        os.environ["JARVIS_LOCAL_TOKEN"] = token
+    return token
+
+
+def require_session(credentials: Optional[HTTPAuthorizationCredentials], detail: str = "Authentication required.") -> dict:
+    """Validate a Bearer token passed through an optional dependency; raise 401 otherwise."""
+    payload = decode_token(credentials.credentials) if credentials else None
+    if payload is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=detail,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return payload
+
+
 # ─── FastAPI Dependency ───────────────────────────────────────────────────────
 
 async def require_auth(

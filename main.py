@@ -39,6 +39,13 @@ from core.security import owner_auth, guard
 from core.daemon   import ProactiveDaemon
 
 
+def _dashboard_url() -> str:
+    """Browser UI address carrying this launch's local sign-in token in the fragment (never sent over HTTP)."""
+    from api.auth import ensure_local_token
+    from core.config import get_api_port
+    return f"http://localhost:{get_api_port()}/#local={ensure_local_token()}"
+
+
 # ─── Banner ───────────────────────────────────────────────────────────────────
 BANNER = r"""
      ██╗ █████╗ ██████╗ ██╗   ██╗██╗███████╗
@@ -284,7 +291,7 @@ def run_unified_mode(brain: JarvisBrain, memory: JarvisMemory, voice: VoiceInter
     def open_browser():
         time.sleep(2.0)
         try:
-            webbrowser.open("http://localhost:7799/")
+            webbrowser.open(_dashboard_url())
         except Exception:
             pass
     threading.Thread(target=open_browser, daemon=True).start()
@@ -345,7 +352,7 @@ def run_api_server(open_browser_tab: bool = True) -> None:
         # Auto-open the UI in the default browser after a short delay to let server start
         def open_browser():
             print("\n[Covemind] Launching Dashboard UI in your default browser...")
-            webbrowser.open("http://localhost:7799/")
+            webbrowser.open(_dashboard_url())
             
         if open_browser_tab:
             threading.Timer(1.5, open_browser).start()

@@ -74,7 +74,8 @@ def test_login_is_throttled_after_repeated_failures(client):
     saved = dict(server_module._login_throttle)
     server_module._login_throttle.update({"failures": 0, "locked_until": 0.0})
     try:
-        with patch.object(server_module.owner_auth, "verify_pin", return_value=False):
+        with patch.object(server_module.owner_auth, "verify_pin", return_value=False), \
+             patch.object(server_module.owner_auth, "is_pin_set", return_value=True):
             codes = [client.post("/auth/login", json={"pin": "0000"}).status_code
                      for _ in range(server_module._LOGIN_MAX_FAILURES + 1)]
         assert codes[:server_module._LOGIN_MAX_FAILURES] == [401] * server_module._LOGIN_MAX_FAILURES
