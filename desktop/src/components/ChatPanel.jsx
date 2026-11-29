@@ -3,7 +3,7 @@ import { motion } from 'framer-motion'
 import { Mic, Sparkles, Terminal } from 'lucide-react'
 
 /** Conversation stream + input bar. `variant` is 'everyday' or 'pro' (styling only). */
-export default function ChatPanel({ messages, input, setInput, onSubmit, onVoice, isListening, status, variant = 'everyday' }) {
+export default function ChatPanel({ messages, input, setInput, onSubmit, onVoice, isListening, status, variant = 'everyday', micAvailable = true }) {
   const endRef = useRef(null)
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -42,14 +42,14 @@ export default function ChatPanel({ messages, input, setInput, onSubmit, onVoice
           <button
             type="button"
             onClick={onVoice}
-            disabled={isListening}
+            disabled={isListening || !micAvailable}
             className={`p-3 mr-3 rounded-2xl border transition-all flex items-center justify-center shrink-0 ${
               isListening || status === 'LISTENING'
                 ? 'bg-red-500/30 border-red-400 text-red-300 animate-pulse'
                 : 'bg-white/5 hover:bg-cyan-500/20 border-white/10 text-cyan-300'
             }`}
-            title="Speak to Covemind"
-            aria-label="Speak to Covemind"
+            title={micAvailable ? 'Speak to Covemind' : 'Voice input isn’t set up on this PC yet. You can type instead.'}
+            aria-label={micAvailable ? 'Speak to Covemind' : 'Voice input unavailable'}
           >
             <Mic size={18} className={isListening ? 'animate-bounce' : ''} />
           </button>

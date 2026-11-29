@@ -633,8 +633,9 @@ class ReasoningEngine:
                 if kind in (RATE_LIMIT, "auth"):
                     had_auth_or_quota_error = True
                 if provider == "ollama" and self.is_offline:
-                    return (f"Offline Engine Error: Make sure Ollama is running and the model "
-                            f"'{model}' is pulled! Error: {e}")
+                    error_log.error(f"Local AI (Ollama, model {model}) failed: {e}")
+                    return ("⚠️ Local AI isn't answering. Make sure the Ollama app is running and that "
+                            f"the model \"{model}\" is installed (in a terminal: ollama pull {model}).")
 
         # When Groq is the primary engine, Gemini is the last cloud resort.
         if (self._preferred_provider == "groq" and self._client is not None
@@ -883,7 +884,7 @@ class ReasoningEngine:
                     return
 
                 error_log.error(f"Streaming error after partial output: {e}")
-                yield chr(10) + f"[Stream interrupted: {str(e)[:200]}]"
+                yield chr(10) + "(The connection to the AI dropped before I finished. Ask again to get the rest.)"
                 return
 
     # ─── Introspection ────────────────────────────────────────────────────────

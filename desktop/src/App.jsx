@@ -42,6 +42,7 @@ function App() {
   const [messages, setMessages] = useState([{ sender: 'Covemind', text: 'Hello! How can I help you today?' }])
   const [input, setInput] = useState('')
   const [status, setStatus] = useState('OFFLINE')
+  const [caps, setCaps] = useState({}) // optional features available on this PC (unknown = shown)
   const [activeAgent, setActiveAgent] = useState('None')
   const [pendingConfirmation, setPendingConfirmation] = useState(null)
   const socketRef = useRef(null)
@@ -206,6 +207,10 @@ function App() {
       onGiveUp: () => setPhase('unavailable'),
     })
     refreshEveryday()
+    // Which optional features work on this PC (screen reading, voice): hide or explain the rest.
+    api('/onboarding/diagnostics', { token: accessToken })
+      .then((d) => setCaps({ ocr: !!d.ocr_ready, stt: !!d.voice_stt_ready }))
+      .catch(() => {})
     if (readPref('jarvis_onboarding_done', 'false') !== 'true') setShowOnboarding(true)
   }
 
@@ -357,6 +362,7 @@ function App() {
       isListening={isListeningMic}
       status={status}
       variant={uiMode === 'pro' ? 'pro' : 'everyday'}
+      micAvailable={caps.stt !== false}
     />
   )
 
@@ -468,7 +474,7 @@ function App() {
 
         {uiMode === 'everyday' ? (
           <div className="flex-1 flex flex-col pt-12 bg-zinc-950/40 h-full relative" style={{ WebkitAppRegion: 'no-drag' }}>
-            <RoutineCards onRun={sendQuery} />
+            <RoutineCards onRun={sendQuery} capabilities={caps} />
             <TodoReminderBar
               todos={todos}
               reminders={reminders}

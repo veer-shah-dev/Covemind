@@ -214,7 +214,7 @@ export default function SettingsPanel({ isOpen, token, onClose }) {
               onChange={(e) => update({ cloud_speech_fallback: e.target.checked })}
             />
           </label>
-          <p className="text-[11px] text-gray-500">Voice changes apply after a restart. Hold F9 to talk when no wake-word key is set.</p>
+          <p className="text-[11px] text-gray-500">Voice changes apply after Restart Covemind (tray menu).</p>
         </Section>
 
         <PinSection token={token} />

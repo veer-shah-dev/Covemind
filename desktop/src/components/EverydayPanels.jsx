@@ -4,14 +4,16 @@ export const ROUTINES = [
   { title: 'Morning Briefing', desc: 'Weather, tasks, system stats', cmd: 'Give me my daily briefing', icon: '🌅' },
   { title: 'Organize Downloads', desc: 'Clean cluttered files safely', cmd: 'Preview organizing my Downloads folder', icon: '📁' },
   { title: 'Draft an Email', desc: 'Help me draft a professional email', cmd: 'Help me draft a professional email', icon: '✉️' },
-  { title: 'Read My Screen', desc: 'Summarize active window', cmd: 'Read and summarize the text on my screen', icon: '🖥️' },
+  { title: 'Read My Screen', desc: 'Summarize active window', cmd: 'Read and summarize the text on my screen', icon: '🖥️', needs: 'ocr' },
   { title: 'Show My To-Dos', desc: 'View & manage daily tasks', cmd: 'Show my personal to-do list and pending tasks', icon: '📝' },
   { title: 'Clipboard Helper', desc: 'Check clipboard & format', cmd: 'Check clipboard history and format text', icon: '📋' },
   { title: 'Quick Reminder', desc: 'Break timer in 15 mins', cmd: 'Remind me in 15 minutes to take a break', icon: '⏰' },
   { title: 'Health Check', desc: 'Speed, CPU & RAM status', cmd: "Check my computer's speed, CPU, and memory", icon: '⚡' },
 ]
 
-export function RoutineCards({ onRun }) {
+export function RoutineCards({ onRun, capabilities = {} }) {
+  // Hide cards whose feature isn't available on this PC instead of letting them fail.
+  const cards = ROUTINES.filter((card) => !card.needs || capabilities[card.needs] !== false)
   return (
     <div className="p-6 pb-2 border-b border-white/5">
       <div className="flex items-center justify-between mb-3">
@@ -21,7 +23,7 @@ export function RoutineCards({ onRun }) {
         </span>
       </div>
       <div className="grid grid-cols-4 lg:grid-cols-8 gap-2.5">
-        {ROUTINES.map((card) => (
+        {cards.map((card) => (
           <button
             key={card.title}
             onClick={() => onRun(card.cmd)}
