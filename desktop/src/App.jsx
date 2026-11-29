@@ -202,6 +202,8 @@ function App() {
       getToken: () => tokenRef.current,
       onMessage: (d) => handlerRef.current(d),
       onStatusChange: setStatus,
+      // The backend stayed unreachable (it is restarted automatically; this is the give-up point).
+      onGiveUp: () => setPhase('unavailable'),
     })
     refreshEveryday()
     if (readPref('jarvis_onboarding_done', 'false') !== 'true') setShowOnboarding(true)

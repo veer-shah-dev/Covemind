@@ -124,16 +124,36 @@ async function startBackend() {
   backend.stdout.pipe(log)
   backend.stderr.pipe(log)
   backend.on('error', (err) => log.write(`backend failed to start: ${err.message}\n`))
+  const child = backend
   backend.on('exit', (code) => {
     log.write(`backend exited with code ${code}\n`)
-    backend = null
+    if (backend === child) backend = null
+    // Crashed on its own (not stopped by us): bring it back, backing off if it keeps failing.
+    if (!isQuitting && !child.stoppedByUs) scheduleBackendRestart()
   })
   return 'spawned'
+}
+
+let restartAttempts = 0
+let restartTimer = null
+function scheduleBackendRestart() {
+  if (restartTimer || restartAttempts >= 5) return // after 5 quick failures, leave it to "Restart Covemind"
+  const delay = Math.min(30000, 1000 * 2 ** restartAttempts)
+  restartAttempts += 1
+  restartTimer = setTimeout(async () => {
+    restartTimer = null
+    if (!isQuitting && !backend) await startBackend()
+  }, delay)
+  // A backend that stays up for a minute counts as healthy again.
+  setTimeout(() => {
+    if (backend) restartAttempts = 0
+  }, delay + 60000)
 }
 
 function stopBackend() {
   if (!backend) return
   const pid = backend.pid
+  backend.stoppedByUs = true
   backend = null
   // Stop only our own backend process tree.
   if (process.platform === 'win32') execFile('taskkill', ['/PID', String(pid), '/T', '/F'], () => {})

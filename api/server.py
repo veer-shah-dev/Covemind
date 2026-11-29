@@ -1559,16 +1559,19 @@ def _check_diagnostics_internal() -> dict[str, Any]:
     from datetime import datetime, timezone
 
     # 1. LLM Readiness
-    gemini_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
+    # Same lookup as the assistant itself: Windows Credential Manager first, then environment.
+    from core.config import get_api_key, get_groq_api_key, get_openai_api_key
+    from core.settings import get_setting
+    gemini_key = get_api_key() or ""
     is_mock_or_placeholder = any(k in gemini_key for k in ("TestMockKey", "your_key_here", "your_gemini_key_here"))
     has_gemini = bool(gemini_key) and not is_mock_or_placeholder
 
-    groq_key = os.environ.get("GROQ_API_KEY") or ""
-    openai_key = os.environ.get("OPENAI_API_KEY") or ""
-    ollama_host = os.environ.get("OLLAMA_HOST") or ""
+    groq_key = get_groq_api_key() or ""
+    openai_key = get_openai_api_key() or ""
+    has_local_ai = bool(get_setting("ollama_model", None))
     has_valid_groq = bool(groq_key) and not any(k in groq_key for k in ("your_key_here", "TestMockKey"))
     has_valid_openai = bool(openai_key) and not any(k in openai_key for k in ("your_key_here", "TestMockKey"))
-    has_fallback = has_valid_groq or has_valid_openai or bool(ollama_host)
+    has_fallback = has_valid_groq or has_valid_openai or has_local_ai
 
     if is_mock_or_placeholder:
         llm_ready = False

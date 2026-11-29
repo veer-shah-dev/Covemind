@@ -113,7 +113,9 @@ export async function loginWithPin(pin) {
  * Live connection to the assistant. Reconnects with exponential backoff and
  * re-authenticates after every reconnect.
  */
-export function createSocket({ getToken, onMessage, onStatusChange }) {
+const MAX_RECONNECT_ATTEMPTS = 8 // about a minute of retries before telling the user
+
+export function createSocket({ getToken, onMessage, onStatusChange, onGiveUp }) {
   let ws = null
   let closed = false
   let attempt = 0
@@ -137,6 +139,11 @@ export function createSocket({ getToken, onMessage, onStatusChange }) {
     ws.onclose = () => {
       onStatusChange('OFFLINE')
       if (closed) return
+      if (attempt >= MAX_RECONNECT_ATTEMPTS && onGiveUp) {
+        closed = true
+        onGiveUp()
+        return
+      }
       const delay = Math.min(1000 * 2 ** attempt, 15000)
       attempt += 1
       timer = setTimeout(connect, delay)

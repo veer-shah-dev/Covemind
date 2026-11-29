@@ -345,3 +345,21 @@ def test_reset_keeps_reminders_titled_meeting():
     from api import server
     source = inspect.getsource(server)
     assert '"Meeting"' not in source, "test-data cleanup must not run against real reminders"
+
+
+# ─── Setup readiness sees keys saved in Credential Manager ────────────────────
+
+def test_readiness_check_sees_keys_in_the_vault(local_token, monkeypatch):
+    from api import server
+    from core.secrets_store import delete_secret, set_secret
+
+    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    server._DIAGNOSTICS_CACHE.update({"data": None, "timestamp": 0.0})
+    set_secret("GROQ_API_KEY", "gsk_" + "v" * 40)
+    try:
+        data = server._check_diagnostics_internal()
+        assert data["llm_ready"] is True
+    finally:
+        delete_secret("GROQ_API_KEY")
+        server._DIAGNOSTICS_CACHE.update({"data": None, "timestamp": 0.0})

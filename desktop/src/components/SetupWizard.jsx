@@ -218,13 +218,18 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
               Next <ChevronRight size={14} />
             </button>
           ) : (
-            <button
-              onClick={finish}
-              disabled={saving}
-              className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-semibold text-xs"
-            >
-              {saving ? 'Saving…' : 'Finish setup'}
-            </button>
+            <div className="flex items-center gap-3">
+              {diagnostics && !diagnostics.llm_ready && (
+                <span className="text-[11px] text-amber-300">Add an AI provider first (go Back): Covemind needs one to answer you.</span>
+              )}
+              <button
+                onClick={finish}
+                disabled={saving || !diagnostics?.llm_ready}
+                className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-semibold text-xs disabled:opacity-40"
+              >
+                {saving ? 'Saving…' : 'Finish setup'}
+              </button>
+            </div>
           )}
         </div>
       </motion.div>
