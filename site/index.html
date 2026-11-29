@@ -43,6 +43,8 @@
   .nav-links a:hover { color: var(--text); }
   @media (max-width: 640px) { .nav-links .hide-sm { display: none; } }
 
+  .notice { background: rgba(251,191,36,.08); border-bottom: 1px solid rgba(251,191,36,.25); color: #fcd34d; font-size: 14px; padding: 10px 0; text-align: center; }
+
   /* Buttons */
   .btn { display: inline-flex; align-items: center; gap: 8px; padding: 13px 20px; border-radius: 12px; font-weight: 600; text-decoration: none; font-size: 15px; transition: transform .15s, box-shadow .15s, background .15s; }
   .btn-primary { background: var(--accent); color: var(--accent-ink); box-shadow: 0 8px 30px rgba(34,211,238,.25); }
@@ -148,6 +150,8 @@
     </div>
   </div>
 </nav>
+
+<div class="notice" role="note"><div class="wrap">Early preview: Covemind is being hardened before the closed beta. You're welcome to look around; the next version (0.9.2) is the one we recommend installing.</div></div>
 
 <main id="top">
   <header class="hero">
