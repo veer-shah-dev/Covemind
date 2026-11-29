@@ -1466,6 +1466,12 @@ JSON:"""
                             task.transition_to(TaskStatus.TIMED_OUT, details={"failed_step": step.step_id, "error": exec_res.error})
                         else:
                             task.transition_to(TaskStatus.FAILED, details={"failed_step": step.step_id, "error": exec_res.error})
+                        if getattr(exec_res, "status", "") == "BLOCKED":
+                            why = str((getattr(exec_res, "evidence", None) or {}).get("reason", ""))
+                            if "Denied" in why:
+                                return "You didn't allow that, so I left everything as it was.", candidate_items
+                            if "timed out" in why:
+                                return "The permission request expired, so I didn't do it.", candidate_items
                         return f"I couldn't {step.description.lower()}: {exec_res.error}.", candidate_items
 
         if not final_answer:

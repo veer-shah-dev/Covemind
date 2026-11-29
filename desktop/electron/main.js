@@ -281,6 +281,9 @@ ipcMain.handle('jarvis:get-local-token', (event) => (fromOwnWindow(event) ? LOCA
 ipcMain.handle('jarvis:open-external', (event, url) => {
   if (fromOwnWindow(event) && typeof url === 'string' && /^https:\/\//.test(url)) shell.openExternal(url)
 })
+ipcMain.handle('jarvis:restart-app', (event) => {
+  if (fromOwnWindow(event)) restartApp()
+})
 ipcMain.handle('jarvis:open-logs', (event) => {
   if (fromOwnWindow(event)) shell.openPath(logsDir())
 })

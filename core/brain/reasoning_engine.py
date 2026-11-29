@@ -605,8 +605,10 @@ class ReasoningEngine:
             if not breaker.allow():
                 log.debug(f"Skipping {provider}: cooling down for {breaker.seconds_until_retry():.0f}s")
                 continue
+            # Local models on a CPU-only PC can take well over a minute to warm up and answer.
+            timeout = max(self.request_timeout, 120.0) if provider == "ollama" else self.request_timeout
             client = OpenAICompatibleClient(api_key=provider_key, base_url=base_url,
-                                            provider=provider, timeout=self.request_timeout)
+                                            provider=provider, timeout=timeout)
             try:
                 log.info(f"Serving via {provider} fallback ({model}) with tools")
                 try:
@@ -659,9 +661,14 @@ class ReasoningEngine:
         if had_auth_or_quota_error or RATE_LIMIT in kinds:
             return ("⚠️ The AI services are busy or over their free usage limit right now. "
                     "Please try again in a minute (or add a second provider in Settings).")
-        if not (self._client or self.groq_key or self.openai_key or self._ollama_reachable()):
+        has_cloud = bool(self._client or self.groq_key or self.openai_key)
+        ollama_up = self._ollama_reachable()
+        if not (has_cloud or ollama_up):
             return ("⚠️ No AI provider is set up yet. Open Settings → AI providers (or the Setup wizard) "
                     "and add a key, or install Ollama for offline use.")
+        if not has_cloud:
+            return ("⚠️ Local AI (Ollama) didn't answer in time. Your PC may need a smaller model, "
+                    "or try again in a moment once it has warmed up.")
         return ("⚠️ I couldn't reach any AI service just now. Check your internet connection; "
                 "I'll try again automatically in a moment.")
 

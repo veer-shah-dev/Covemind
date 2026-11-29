@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Terminal, Activity, Volume2, VolumeX, RefreshCw, Wand2, Settings, History } from 'lucide-react'
 
-import { api, createSocket, waitForBackend, loginWithLocalToken, loginWithPin, isDesktopApp } from './api'
+import { api, createSocket, waitForBackend, loginWithLocalToken, loginWithPin, isDesktopApp, setSessionRenewer } from './api'
 import AudioVisualizer from './components/AudioVisualizer'
 import AgentDashboard from './components/AgentDashboard'
 import ConfirmationCard from './components/ConfirmationCard'
@@ -173,8 +173,12 @@ function App() {
         systemMessage(`⏰ Reminder: ${data.title}${data.message ? ' - ' + data.message : ''}`)
       } else if (data.type === 'TASK_CANCELLED') {
         setStatus('IDLE')
+        setPendingConfirmation(null)
         refreshEveryday()
-        systemMessage('Task stopped.')
+        systemMessage('Stopped.')
+      } else if (data.type === 'AUTH_FAILED' || (typeof data.error === 'string' && data.error.startsWith('Unauthorised'))) {
+        // Session expired (the app can sit in the tray for days): sign in again quietly.
+        renewSessionRef.current?.()
       } else if (data.type === 'execution_update') {
         if (data.event_type === 'STARTING_STEP') setActiveAgent('Planner')
         else if (data.event_type === 'EXECUTING_TOOL' || data.event_type === 'TOOL_OUTPUT') setActiveAgent('Tools')
@@ -188,6 +192,31 @@ function App() {
     },
     [refreshEveryday, uiMode]
   )
+
+  // Re-sign-in with the per-launch local secret when the session expires; shared by REST and socket.
+  const renewingRef = useRef(null)
+  const renewSession = useCallback(() => {
+    if (!renewingRef.current) {
+      renewingRef.current = loginWithLocalToken()
+        .then((fresh) => {
+          if (fresh) {
+            tokenRef.current = fresh
+            setToken(fresh)
+            socketRef.current?.send({ command: 'auth' })
+          }
+          return fresh
+        })
+        .finally(() => {
+          renewingRef.current = null
+        })
+    }
+    return renewingRef.current
+  }, [])
+  const renewSessionRef = useRef(renewSession)
+  useEffect(() => {
+    renewSessionRef.current = renewSession
+    setSessionRenewer(renewSession)
+  }, [renewSession])
 
   const handlerRef = useRef(handleSocketMessage)
   useEffect(() => {
@@ -349,7 +378,13 @@ function App() {
   // ─── Render ──────────────────────────────────────────────────────────────
   if (phase === 'starting') return <StartingScreen seconds={startSeconds} />
   if (phase === 'unavailable')
-    return <BackendUnavailableScreen onRetry={boot} onOpenLogs={typeof desktop.openLogs === 'function' ? desktop.openLogs : null} />
+    return (
+      <BackendUnavailableScreen
+        // Desktop app: restart everything (the engine may have given up restarting itself).
+        onRetry={typeof desktop.restartApp === 'function' ? desktop.restartApp : boot}
+        onOpenLogs={typeof desktop.openLogs === 'function' ? desktop.openLogs : null}
+      />
+    )
   if (phase === 'login') return <LoginScreen pin={pin} setPin={setPin} onSubmit={handleLogin} error={loginError} />
 
   const chat = (
@@ -426,7 +461,7 @@ function App() {
             {topButton(() => setShowSettings(true), 'Settings', Settings, 'Settings')}
             {topButton(() => setShowOnboarding(true), 'Setup wizard', Wand2, 'Setup')}
             {topButton(handleResetState, 'Cancel running tasks and reset', RefreshCw, 'Reset')}
-            {status === 'THINKING' && (
+            {(status === 'THINKING' || status === 'SPEAKING' || pendingConfirmation) && (
               <button
                 onClick={handleInterrupt}
                 className="px-2.5 py-0.5 rounded-full bg-red-500/20 hover:bg-red-500/40 text-red-300 border border-red-500/40 text-[10px] font-bold uppercase"

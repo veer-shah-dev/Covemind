@@ -33,7 +33,14 @@ function errorText(data, fallback) {
   return data.message || fallback
 }
 
-export async function api(path, { method = 'GET', body, token, signal } = {}) {
+// Sessions expire (12 h) while the app sits in the tray for days. The app registers a renewer that
+// signs in again with the per-launch local secret; api() uses it once when a request gets a 401.
+let sessionRenewer = null
+export function setSessionRenewer(fn) {
+  sessionRenewer = fn
+}
+
+export async function api(path, { method = 'GET', body, token, signal, _renewed = false } = {}) {
   const headers = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (token) headers['Authorization'] = `Bearer ${token}`
@@ -53,6 +60,10 @@ export async function api(path, { method = 'GET', body, token, signal } = {}) {
     data = await res.json()
   } catch {
     data = null
+  }
+  if (res.status === 401 && token && !_renewed && sessionRenewer) {
+    const fresh = await sessionRenewer()
+    if (fresh) return api(path, { method, body, token: fresh, signal, _renewed: true })
   }
   if (!res.ok) throw new ApiError(res.status, errorText(data, res.statusText))
   return data
@@ -91,11 +102,14 @@ function takeFragmentToken() {
 }
 
 /** Log in with the per-launch secret: from Electron (desktop app) or the launch URL (browser). */
+let rememberedSecret = null // browser mode: the fragment is read once, kept in memory for renewals
+
 export async function loginWithLocalToken() {
   let secret = null
   if (window.jarvis && typeof window.jarvis.getLocalToken === 'function') secret = await window.jarvis.getLocalToken()
-  if (!secret) secret = takeFragmentToken()
+  if (!secret) secret = takeFragmentToken() || rememberedSecret
   if (!secret) return null
+  rememberedSecret = secret
   try {
     const data = await api('/auth/local', { method: 'POST', body: { token: secret } })
     return data.access_token

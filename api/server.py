@@ -450,7 +450,7 @@ async def voice_listen(auth: AuthRequired):
         return {"success": False, "transcript": "", "response": "No speech detected within listening window."}
     except Exception as e:
         log.warning(f"Voice listen execution error: {e}")
-        return {"success": False, "transcript": "", "response": f"Voice listen error: {e}"}
+        return {"success": False, "transcript": "", "response": "I couldn't hear you: voice input isn't working right now. You can type instead."}
 
     if not transcript or not str(transcript).strip():
         return {"success": False, "transcript": "", "response": "No speech detected."}
@@ -611,6 +611,12 @@ async def websocket_jarvis(ws: WebSocket):
                 # Derive session identity strictly from the authenticated WebSocket connection
                 session_id = ws_manager.get_session_id(ws)
                 cancelled = ws_manager.cancel_active_task(session_id, "User requested interruption via WebSocket")
+                # A request waiting on a permission prompt would otherwise sit there for up to 60 s:
+                # Stop counts as "don't allow" for this session's open prompts.
+                from core.security import guard as _guard
+                user_id_for_stop = ws_manager.get_user_id(ws)
+                for pending in _guard.get_pending_confirmations(user_id=user_id_for_stop, session_id=session_id):
+                    _guard.submit_confirmation(pending["id"], False, session_id=session_id, user_id=user_id_for_stop)
                 
                 # If continuous voice is running, enforce explicit session owner policy (P0-2)
                 global _voice_mgr
@@ -987,7 +993,7 @@ async def reset_task_state(auth: AuthRequired):
 
     # (Reminders are the owner's data: reset never deletes them.)
 
-    return SuccessResponse(message="State reset successfully. Active tasks cancelled, session histories cleared, and test reminders purged.")
+    return SuccessResponse(message="Reset done: running tasks were stopped and the conversation was cleared. Your reminders and notes are untouched.")
 
 
 @app.get("/tasks/history", tags=["Tasks"])

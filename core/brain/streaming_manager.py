@@ -148,7 +148,7 @@ class StreamingManager:
             stream_failed = True
             if context:
                 context.stream_error = str(e)
-            yield f"\n[Stream Error: {str(e)}]"
+            yield "\n(Something went wrong while I was answering. Please try again.)"
         finally:
             # Revert to IDLE state once stream completes or is terminated (only to session)
             if session_id:

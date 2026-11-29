@@ -20,7 +20,7 @@ export function BackendUnavailableScreen({ onRetry, onOpenLogs }) {
         <PlugZap className="text-amber-400 w-10 h-10" />
         <h2 className="text-lg font-semibold">Covemind could not start</h2>
         <p className="text-xs text-gray-300">
-          The assistant engine did not respond. Try again; if it keeps failing, open the logs and send them with the “Export diagnostics” option.
+          The assistant engine did not respond. Try again; if it keeps failing, open the logs folder and attach backend.log to a problem report.
         </p>
         <div className="flex gap-3">
           <button onClick={onRetry} className="px-5 py-2.5 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-xs font-semibold flex items-center gap-1.5">

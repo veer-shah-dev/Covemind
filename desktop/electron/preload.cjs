@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('jarvis', {
   getLocalToken: () => ipcRenderer.invoke('jarvis:get-local-token'),
   openExternal: (url) => ipcRenderer.invoke('jarvis:open-external', url),
   openLogs: () => ipcRenderer.invoke('jarvis:open-logs'),
+  restartApp: () => ipcRenderer.invoke('jarvis:restart-app'),
   quit: () => ipcRenderer.send('app-quit'),
   ...windowControls,
 })

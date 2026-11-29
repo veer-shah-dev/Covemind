@@ -508,3 +508,27 @@ def test_delete_refuses_when_recycle_bin_cannot_hold_it(tmp_path, monkeypatch):
     monkeypatch.setattr(file_tools, "_recycle_bin_problem", lambda p: "it is on a USB or network drive")
     out = file_tools.safe_delete_file(str(target))
     assert target.exists() and "recycle bin" in out.lower() and "usb" in out.lower()
+
+
+def test_stop_denies_the_open_permission_prompt(local_token):
+    from api import server
+    from core.security import RiskLevel, guard as _guard
+
+    with TestClient(app) as live:
+        bearer = live.post("/auth/local", json={"token": local_token}).json()["access_token"]
+        with live.websocket_connect("/ws/jarvis") as ws:
+            ws.send_json({"command": "auth", "token": bearer})
+            while True:
+                msg = ws.receive_json()
+                if msg.get("type") == "AUTH_SUCCESS":
+                    session_id = msg["session_id"]
+                    user_id = msg["user"]
+                    break
+            conf_id, event = _guard.create_pending_confirmation(
+                "write_file", {"path": "a.txt"}, RiskLevel.MODERATE_RISK, session_id=session_id, user_id=user_id)
+            ws.send_json({"command": "interrupt"})
+            while ws.receive_json().get("type") != "TASK_CANCELLED":
+                pass
+            assert event.is_set(), "Stop must answer the waiting prompt (as 'not allowed')"
+            assert server.guard._pending_confirmations.get(conf_id, {}).get("approved") is False
+            _guard.remove_confirmation(conf_id)

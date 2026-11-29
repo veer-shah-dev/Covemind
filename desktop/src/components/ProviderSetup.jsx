@@ -79,7 +79,8 @@ export default function ProviderSetup({ token, providerId, configured, onSaved, 
 
   const save = async () => {
     if (provider.id === 'ollama') {
-      const model = ollama?.models?.[0]
+      // Embedding-only models (nomic-embed, mxbai-embed, ...) can't chat: pick a chat model.
+      const model = (ollama?.models || []).find((m) => !/embed/i.test(m))
       await api('/settings', { method: 'PUT', token, body: { ollama_model: model || null } })
       setState({ kind: 'ok', message: 'Local AI will be used when cloud AI is unavailable.' })
       onSaved && onSaved(provider.id)
@@ -169,7 +170,7 @@ export default function ProviderSetup({ token, providerId, configured, onSaved, 
           )}
           <button
             onClick={save}
-            disabled={state.kind === 'busy' || (provider.id === 'ollama' && !(ollama?.running && ollama?.models?.length))}
+            disabled={state.kind === 'busy' || (provider.id === 'ollama' && !(ollama?.running && (ollama?.models || []).some((m) => !/embed/i.test(m))))}
             className="px-4 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 text-xs font-semibold disabled:opacity-40"
           >
             {provider.id === 'ollama' ? 'Use local AI' : 'Save key'}
