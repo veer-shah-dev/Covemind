@@ -23,7 +23,7 @@ from typing import Any, Optional
 
 from core.logger import log
 
-APP_VERSION = "0.9.0"
+APP_VERSION = "0.9.1"
 
 
 def _redact(text: str) -> str:
