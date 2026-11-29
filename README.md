@@ -8,6 +8,7 @@ before it changes anything on your PC**.
 > Formerly developed under the codename "JARVIS"; you'll still see that name in internal module
 > names and `JARVIS_*` environment variables.
 
+- **Website:** <https://veer-shah-dev.github.io/Covemind/>
 - **Using Covemind?** Read the [User Guide](USER_GUIDE.md) and the [Privacy Policy](PRIVACY.md).
 - **Releasing Covemind?** See [docs/RELEASING.md](docs/RELEASING.md).
 
