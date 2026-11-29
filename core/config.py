@@ -24,6 +24,14 @@ def _setting(name: str, default):
     return get_setting(name, default)
 
 
+def labs_enabled() -> bool:
+    """Experimental features are opt-in (Settings → Labs, or JARVIS_LABS=1 for developers)."""
+    value = _setting("labs_enabled", False)
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return bool(value)
+
+
 DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
 
 

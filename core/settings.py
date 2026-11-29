@@ -40,6 +40,9 @@ class Settings(BaseModel):
     # Speech-to-text fallback through Google's free web service (sends audio to Google).
     # Off by default; offline faster-whisper is used when installed.
     cloud_speech_fallback: Optional[bool] = None
+    # Experimental features (code REPL, mouse/keyboard control, browser automation, Office COM,
+    # UI Automation, hardware sentinel, self-writing tools). Off by default; applies after restart.
+    labs_enabled: Optional[bool] = None
 
     model_config = {"extra": "ignore"}
 
@@ -57,6 +60,7 @@ ENV_EQUIVALENT = {
     "voice_engine": "VOICE_ENGINE",
     "voice_profile": "VOICE_PROFILE",
     "cloud_speech_fallback": "JARVIS_CLOUD_SPEECH_FALLBACK",
+    "labs_enabled": "JARVIS_LABS",
 }
 
 # Secrets the settings API may write to the vault (values are never returned).

@@ -279,7 +279,8 @@ ZeroDivisionError: division by zero
 
     # ── 13. Tool Router & Brain Integration ───────────────────────────────────
 
-    def test_sentinel_tools_registered_in_brain(self):
+    def test_sentinel_tools_registered_in_brain(self, monkeypatch):
+        monkeypatch.setenv("JARVIS_LABS", "1")  # Sentinel tools are a Labs feature
         brain = Brain()
         registered = brain.tools._registry
 

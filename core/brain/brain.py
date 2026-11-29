@@ -119,12 +119,15 @@ class Brain:
         self._memory_agent = MemoryAgent(memory=memory)
         self._memory_agent.set_brain_sender(self.reasoning.send_message)
         self._operator = OperatorAgent(tool_router=self.tools, brain=self)
-        self._refiner = RefinerAgent(brain=self)
+        from core.config import labs_enabled
+        self._labs = labs_enabled()
+        self._refiner = RefinerAgent(brain=self) if self._labs else None
         self.agent_bus.register(self._commander)
         self.agent_bus.register(self._security_agent)
         self.agent_bus.register(self._memory_agent)
         self.agent_bus.register(self._operator)
-        self.agent_bus.register(self._refiner)
+        if self._refiner:
+            self.agent_bus.register(self._refiner)
 
         # ── Assistant Orchestrator (Personal Assistant v3.5) ────────────────
         from core.brain.assistant_orchestrator import AssistantOrchestrator
@@ -181,16 +184,16 @@ class Brain:
         # Desktop automation
         for fn in [open_application, take_screenshot, get_system_info, analyze_screen, list_open_windows, focus_window]:
             self.tools.register_callable(fn, category="automation")
-        for fn in [press_key, type_text, click_mouse, move_mouse, scroll_mouse]:
-            self.tools.register_callable(fn, category="automation",
-                                         risk_level=RiskLevel.HIGH, requires_confirmation=True)
-
-        # Browser automation
-        for fn in [open_url, get_page_text, browser_screenshot]:
-            self.tools.register_callable(fn, category="browser")
-        for fn in [browser_click, browser_fill]:
-            self.tools.register_callable(fn, category="browser",
-                                         risk_level=RiskLevel.HIGH, requires_confirmation=True)
+        if self._labs:
+            # Labs: direct mouse / keyboard control and Playwright browser automation.
+            for fn in [press_key, type_text, click_mouse, move_mouse, scroll_mouse]:
+                self.tools.register_callable(fn, category="automation",
+                                             risk_level=RiskLevel.HIGH, requires_confirmation=True)
+            for fn in [open_url, get_page_text, browser_screenshot]:
+                self.tools.register_callable(fn, category="browser")
+            for fn in [browser_click, browser_fill]:
+                self.tools.register_callable(fn, category="browser",
+                                             risk_level=RiskLevel.HIGH, requires_confirmation=True)
 
         # Everyday Consumer tools (Phase 4.1)
         self.tools.register_callable(smart_organize_folder, category="everyday",
@@ -218,56 +221,57 @@ class Brain:
         self.tools.register_callable(compose_and_launch_message, category="everyday",
                                      risk_level=RiskLevel.LOW_RISK, requires_confirmation=False)
 
-        # ── Phase 1: Windows UI Automation (UIA) Tools ──
-        self.tools.register_callable(uia_list_windows, category="uia",
-                                     risk_level=RiskLevel.READ_ONLY, requires_confirmation=False)
-        self.tools.register_callable(uia_inspect_window, category="uia",
-                                     risk_level=RiskLevel.READ_ONLY, requires_confirmation=False)
-        self.tools.register_callable(uia_get_text, category="uia",
-                                     risk_level=RiskLevel.READ_ONLY, requires_confirmation=False)
-        self.tools.register_callable(uia_click_element, category="uia",
-                                     risk_level=RiskLevel.LOW_RISK, requires_confirmation=False)
-        self.tools.register_callable(uia_set_text, category="uia",
-                                     risk_level=RiskLevel.LOW_RISK, requires_confirmation=False)
+        if self._labs:
+            # ── Phase 1: Windows UI Automation (UIA) Tools ──
+            self.tools.register_callable(uia_list_windows, category="uia",
+                                         risk_level=RiskLevel.READ_ONLY, requires_confirmation=False)
+            self.tools.register_callable(uia_inspect_window, category="uia",
+                                         risk_level=RiskLevel.READ_ONLY, requires_confirmation=False)
+            self.tools.register_callable(uia_get_text, category="uia",
+                                         risk_level=RiskLevel.READ_ONLY, requires_confirmation=False)
+            self.tools.register_callable(uia_click_element, category="uia",
+                                         risk_level=RiskLevel.LOW_RISK, requires_confirmation=False)
+            self.tools.register_callable(uia_set_text, category="uia",
+                                         risk_level=RiskLevel.LOW_RISK, requires_confirmation=False)
 
-        # ── Phase 1: Native COM Automation Tools ──
-        self.tools.register_callable(com_get_running_apps, category="com",
-                                     risk_level=RiskLevel.READ_ONLY, requires_confirmation=False)
-        self.tools.register_callable(com_excel_read, category="com",
-                                     risk_level=RiskLevel.READ_ONLY, requires_confirmation=False)
-        self.tools.register_callable(com_excel_write, category="com",
-                                     risk_level=RiskLevel.MODERATE_RISK, requires_confirmation=False)
-        self.tools.register_callable(com_word_create, category="com",
-                                     risk_level=RiskLevel.MODERATE_RISK, requires_confirmation=False)
+            # ── Phase 1: Native COM Automation Tools ──
+            self.tools.register_callable(com_get_running_apps, category="com",
+                                         risk_level=RiskLevel.READ_ONLY, requires_confirmation=False)
+            self.tools.register_callable(com_excel_read, category="com",
+                                         risk_level=RiskLevel.READ_ONLY, requires_confirmation=False)
+            self.tools.register_callable(com_excel_write, category="com",
+                                         risk_level=RiskLevel.MODERATE_RISK, requires_confirmation=False)
+            self.tools.register_callable(com_word_create, category="com",
+                                         risk_level=RiskLevel.MODERATE_RISK, requires_confirmation=False)
 
-        # ── Phase 2: Sandboxed Streaming Code REPL Tools ──
-        # Arbitrary code execution runs with the user's full privileges — always ask first.
-        self.tools.register_callable(repl_execute_python, category="repl",
-                                     risk_level=RiskLevel.HIGH_RISK, requires_confirmation=True)
-        self.tools.register_callable(repl_execute_powershell, category="repl",
-                                     risk_level=RiskLevel.HIGH_RISK, requires_confirmation=True)
-        self.tools.register_callable(repl_reset_session, category="repl",
-                                     risk_level=RiskLevel.LOW_RISK, requires_confirmation=False)
+            # ── Phase 2: Sandboxed Streaming Code REPL Tools ──
+            # Arbitrary code execution runs with the user's full privileges — always ask first.
+            self.tools.register_callable(repl_execute_python, category="repl",
+                                         risk_level=RiskLevel.HIGH_RISK, requires_confirmation=True)
+            self.tools.register_callable(repl_execute_powershell, category="repl",
+                                         risk_level=RiskLevel.HIGH_RISK, requires_confirmation=True)
+            self.tools.register_callable(repl_reset_session, category="repl",
+                                         risk_level=RiskLevel.LOW_RISK, requires_confirmation=False)
 
-        # ── Phase 3: Hardware Sentinel & Ambient Proactive Tools ──
-        self.tools.register_callable(sentinel_get_hardware_status, category="sentinel",
-                                     risk_level=RiskLevel.READ_ONLY, requires_confirmation=False)
-        self.tools.register_callable(sentinel_run_ambient_scan, category="sentinel",
-                                     risk_level=RiskLevel.READ_ONLY, requires_confirmation=False)
-        self.tools.register_callable(sentinel_set_power_profile, category="sentinel",
-                                     risk_level=RiskLevel.LOW_RISK, requires_confirmation=False)
+            # ── Phase 3: Hardware Sentinel & Ambient Proactive Tools ──
+            self.tools.register_callable(sentinel_get_hardware_status, category="sentinel",
+                                         risk_level=RiskLevel.READ_ONLY, requires_confirmation=False)
+            self.tools.register_callable(sentinel_run_ambient_scan, category="sentinel",
+                                         risk_level=RiskLevel.READ_ONLY, requires_confirmation=False)
+            self.tools.register_callable(sentinel_set_power_profile, category="sentinel",
+                                         risk_level=RiskLevel.LOW_RISK, requires_confirmation=False)
 
-        # ── Phase 4: The Ghost Operator Tools ──
-        self.tools.register_callable(ghost_list_targetable_windows, category="ghost",
-                                     risk_level=RiskLevel.READ_ONLY, requires_confirmation=False)
-        self.tools.register_callable(ghost_click_window, category="ghost",
-                                     risk_level=RiskLevel.LOW_RISK, requires_confirmation=False)
-        self.tools.register_callable(ghost_send_text, category="ghost",
-                                     risk_level=RiskLevel.LOW_RISK, requires_confirmation=False)
+            # ── Phase 4: The Ghost Operator Tools ──
+            self.tools.register_callable(ghost_list_targetable_windows, category="ghost",
+                                         risk_level=RiskLevel.READ_ONLY, requires_confirmation=False)
+            self.tools.register_callable(ghost_click_window, category="ghost",
+                                         risk_level=RiskLevel.LOW_RISK, requires_confirmation=False)
+            self.tools.register_callable(ghost_send_text, category="ghost",
+                                         risk_level=RiskLevel.LOW_RISK, requires_confirmation=False)
 
-        # ── Phase 4: Refiner 2.0 Autonomous Evolution Tools ──
-        self.tools.register_callable(refiner_synthesize_custom_tool, category="refiner",
-                                     risk_level=RiskLevel.HIGH_RISK, requires_confirmation=True)
+            # ── Phase 4: Refiner 2.0 Autonomous Evolution Tools ──
+            self.tools.register_callable(refiner_synthesize_custom_tool, category="refiner",
+                                         risk_level=RiskLevel.HIGH_RISK, requires_confirmation=True)
 
         # Load Auto-Generated Custom Tools — opt-in only. These are LLM-written Python modules
         # imported into this process; the static AST check is not a sandbox, so they must not

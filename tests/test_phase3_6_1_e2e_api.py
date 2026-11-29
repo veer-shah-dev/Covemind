@@ -1804,7 +1804,7 @@ def test_p0_2_per_user_semantic_and_episodic_memory_ownership(api_test_setup):
     assert client.get("/memory/preference/editor", headers=headers_b1).json()["value"] == "emacs"
 
 
-def test_phase3_6_8_internal_memory_ownership_and_deletion_safety(api_test_setup):
+def test_phase3_6_8_internal_memory_ownership_and_deletion_safety(api_test_setup, monkeypatch):
     """
     JARVIS Phase 3.6.8 — Internal Memory Ownership and Deletion Safety Regression Suite:
     1. Cross-user memory search through public API is owner-isolated.
@@ -1820,6 +1820,10 @@ def test_phase3_6_8_internal_memory_ownership_and_deletion_safety(api_test_setup
     """
     client = api_test_setup["client"]
     brain = api_test_setup["brain"]
+    # The Refiner is a Labs feature; this test covers its data-ownership rules.
+    if getattr(brain, "_refiner", None) is None:
+        from core.agents.refiner_agent import RefinerAgent
+        monkeypatch.setattr(brain, "_refiner", RefinerAgent(brain=brain), raising=False)
     memory = api_test_setup["memory"]
 
     from api.auth import create_access_token

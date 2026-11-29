@@ -219,6 +219,22 @@ export default function SettingsPanel({ isOpen, token, onClose }) {
 
         <PinSection token={token} />
 
+        <Section title="Labs (experimental)">
+          <label className="flex items-center justify-between text-xs text-gray-300 cursor-pointer">
+            Turn on experimental features
+            <input
+              type="checkbox"
+              checked={!!settings.labs_enabled}
+              onChange={(e) => update({ labs_enabled: e.target.checked })}
+            />
+          </label>
+          <p className="text-[11px] text-gray-500">
+            Running code, controlling the mouse and keyboard, browser automation, Office automation and self-written tools.
+            They are less reliable and can do more on your PC, so they stay off unless you want them. Every risky action still asks first.
+            Applies after Restart Covemind (tray menu).
+          </p>
+        </Section>
+
         <Section title="Privacy & support">
           <label className="flex items-center justify-between text-xs text-gray-300 cursor-pointer">
             Send anonymous crash reports (off by default)

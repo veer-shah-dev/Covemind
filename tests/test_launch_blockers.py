@@ -363,3 +363,41 @@ def test_readiness_check_sees_keys_in_the_vault(local_token, monkeypatch):
     finally:
         delete_secret("GROQ_API_KEY")
         server._DIAGNOSTICS_CACHE.update({"data": None, "timestamp": 0.0})
+
+
+# ─── Phase 3: experimental features stay in Labs (off by default) ─────────────
+
+LABS_TOOLS = {
+    "repl_execute_python", "repl_execute_powershell", "ghost_click_window", "ghost_send_text",
+    "uia_set_text", "uia_click_element", "com_excel_write", "com_word_create",
+    "browser_click", "browser_fill", "click_mouse", "type_text", "press_key",
+    "refiner_synthesize_custom_tool", "sentinel_set_power_profile",
+}
+
+
+def _registered_tool_names(brain):
+    return {getattr(fn, "__name__", "") for fn in brain.tools.get_all_callables()}
+
+
+def test_labs_is_off_by_default(monkeypatch):
+    from core.config import labs_enabled
+    monkeypatch.delenv("JARVIS_LABS", raising=False)
+    assert labs_enabled() is False
+
+
+def test_core_build_does_not_register_experimental_tools(monkeypatch):
+    from core.brain import JarvisBrain
+    monkeypatch.delenv("JARVIS_LABS", raising=False)
+    brain = JarvisBrain()
+    names = _registered_tool_names(brain)
+    assert not (LABS_TOOLS & names), f"experimental tools exposed: {sorted(LABS_TOOLS & names)}"
+    assert brain._refiner is None
+    # the everyday core is still there
+    assert {"read_file", "web_search", "create_reminder_or_timer", "open_application"} <= names
+
+
+def test_labs_switch_turns_experimental_tools_on(monkeypatch):
+    from core.brain import JarvisBrain
+    monkeypatch.setenv("JARVIS_LABS", "1")
+    brain = JarvisBrain()
+    assert LABS_TOOLS <= _registered_tool_names(brain)
