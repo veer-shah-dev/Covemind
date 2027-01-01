@@ -176,7 +176,7 @@ class IntentClassifier:
 
     def _strip_fillers(self, text: str) -> str:
         """Remove common filler words that STT engines add."""
-        result = text.lower().strip()
+        result = re.sub(r"\s+", " ", text.lower()).strip()
 
         # Remove trailing punctuation
         result = re.sub(r'[.!?]+$', '', result).strip()

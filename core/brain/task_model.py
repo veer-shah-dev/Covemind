@@ -22,6 +22,10 @@ current_execution_context: contextvars.ContextVar[Optional['ExecutionContext']] 
 current_turn_security: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar('current_turn_security', default=None)
 
 
+# What tools really did while the AI answers one message, in plain words; None outside an AI answer.
+turn_actions: contextvars.ContextVar[Optional[list]] = contextvars.ContextVar('turn_actions', default=None)
+
+
 def new_turn_security_state() -> dict:
     return {"untrusted_content_seen": False, "untrusted_sources": []}
 

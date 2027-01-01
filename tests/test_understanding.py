@@ -17,7 +17,9 @@ def _plan(text):
 
 @pytest.mark.parametrize("text", [
     "i finally organized my whole desktop myself today, proud of me", "yesterday i cleaned up my downloads folder",
-    "i already muted my volume", "don't empty the recycle bin", "never organize my desktop",
+    "pls don't mute the volume", "i told you not to mute the volume", "stop organizing my downloads folder", "should i empty the recycle bin?",
+    "can you not organize my downloads folder", "mom organized my documents folder", "my desktop is so untidy", "don't play any music",
+    "complete this sentence: when all is said and done", "i already muted my volume", "don't empty the recycle bin", "never organize my desktop",
     "write an essay on how weather affects farmers", "write me a short poem about the weather",
     "homework: write 5 lines on why weather changes",
     "create a file called shopping.txt with milk and eggs",  # the AI writes the real contents, not a made-up list
@@ -27,6 +29,8 @@ def test_stories_and_writing_tasks_start_no_action(text):
 
 
 @pytest.mark.parametrize("text,tool", [
+    ("don't worry, just mute the volume", "control_windows_setting"), ("never mind. what's the weather in surat", "get_weather"),
+    ("i just finished my homework, show my to-do list", "manage_personal_notes_and_todos"),
     ("organize my desktop", "smart_organize_folder"), ("i want to organize my desktop", "smart_organize_folder"),
     ("i need the weather in surat", "get_weather"), ("empty the recycle bin", "control_windows_setting"),
 ])
@@ -166,7 +170,7 @@ def test_busy_gemini_model_is_backed_up_by_the_other(monkeypatch, error, answer)
 @pytest.mark.parametrize("earlier,text,sets", [
     ([], "mummy ko bijli ka bill bharna yaad dilana hai mujhe", False), ([], "remid me to cal nani", False),
     ([], "kaal mane yaad karavjo", False), ([], "बिल भरने का याद दिलाना", False),
-    ([], "kal subah saat baje utha dena", True), ([], "kaale savare 7 vage", True), ([], "kl mrng 5 bje", True), ([], "parso 21:00 baje", True), ([], "nudge me in an hour tomorrow morning", True),
+    ([], "kal subah saat baje utha dena", True), ([], "kaale savare 7 vage", True), ([], "kl mrng 5 bje", True), ([], "parso 21:00 baje", True), ([], "nudge me tomorrow morning", False), ([], "buy 3 apples kal", False),
     ([], "सुबह आठ बजे याद दिलाना", True), ([], "saat vage sanje", True),
     (["kal 6 baje yaad dilana"], "subah", True), (["hi"], "subah", False),
 ])
@@ -221,6 +225,14 @@ def test_ai_without_tools_never_pretends_it_acted(monkeypatch, error, asked_agai
 @pytest.mark.parametrize("said,when,question", [
     ("kal 6 baje fees bharna hai", "tomorrow at 6 pm", "Is that 6:00 in the morning"),
     ("har roz 9 baje dawai", "every day at 9 pm", "Is that 9:00 in the morning"),
+    ("kal 6:15 baje", "tomorrow at 6:15 am", "Is that 6:15 in the morning"), ("15 march ko 6 baje", "15 march at 6 pm", "Is that 6:00 in the morning"),
+    ("i am busy, kal 6 baje", "tomorrow at 6 pm", "Is that 6:00 in the morning"), ("mon 6 baje gym", "monday at 6 pm", "Is that 6:00 in the morning"),
+    ("bill 1500 rs, kal 6 baje", "tomorrow at 6 pm", "Is that 6:00 in the morning"), ("kal 6 baje", "", "Put the user's own time words"),
+    ("remind me to buy 3 apples", "today at 6 pm", "When should I"), ("remind me 2 call mom", "today at 5 pm", "When should I"),
+    ("agle hafte dawai lani hai", "in 7 days at 10 am", "When should I"), ("agle hafte dawai lani hai", "in 7 days", "When should I"),
+    ("2 din baad subah 10 baje", "in 2 days at 10 am", None), ("2 hafte baad", "in 2 weeks", None),
+    ("kal 09:00 pe meeting", "tomorrow at 9 am", None), ("kal 0700 hrs", "tomorrow at 7 am", None), ("wake me tomorrow at seven", "tomorrow at 7 am", None),
+    ("paune saat baje aaj", "today at 6:45 pm", None), ("કાલે સવારે સાત વાગ્યે", "tomorrow at 7 am", None),
     ("kal shaam 6 baje fees", "tomorrow at 6 pm", None), ("aaj 6 baje fees", "today at 6 pm", None),
     ("aadhe ghante baad", "in 30 minutes", None), ("48 ghante baad", "in 48 hours", None), ("har 2 ghante me paani", "every 2 hours", None),
     ("kl 6bje evng ko", "tomorrow at 6 pm", None),
@@ -232,7 +244,7 @@ def test_ai_cannot_choose_morning_or_evening_for_the_user(monkeypatch, said, whe
     monkeypatch.setattr(everyday_tools, "_load_reminders", lambda: [])
     token = reminder_time.user_words.set(said)
     try:
-        got = everyday_tools.create_reminder_or_timer("x", when=when)
+        got = everyday_tools.create_reminder_or_timer("x", when=when, trigger_in_seconds=0 if when else 62000)
     finally:
         reminder_time.user_words.reset(token)
     assert got.get("error", "").startswith(question) if question else got["success"], got
@@ -244,3 +256,111 @@ def test_a_shortened_tool_name_gets_a_hint_and_runs_nothing():
     router.register_callable(everyday_tools.manage_personal_notes_and_todos, category="everyday")
     result = router.execute_tool("manage_personal_todos", {"action": "delete", "content": "x"}, interactive=False)
     assert not result.success and "Did you mean 'manage_personal_notes_and_todos'" in result.error
+
+
+@pytest.mark.parametrize("text,sets", [
+    ("remind me at 18:30 hrs to call mom", ("call mom", 18, 30)), ("remind me at 1:30 pm to eat", ("eat", 13, 30)),
+    ("remind me at 5 pm to invite people, actually 3 friends", ("invite people, actually 3 friends", 17, 0)),
+    ("remind me at 5 pm to play kal ho na ho", ("play kal ho na ho", 17, 0)), ("don't forget to remind me at 5 pm to call mom", ("call mom", 17, 0)),
+    ("remind me at 6 pm to call mom, actually 1 hour earlier", None), ("remind me at 5 pm kal to call nani", None),
+    ("kal exam tha, remind me at 5 pm to rest", None),
+])
+def test_a_time_is_read_whole_or_asked(monkeypatch, text, sets):
+    monkeypatch.setattr(reminder_time, "now_local", lambda: datetime(2027, 1, 1, 12, 47))
+    parsed = reminder_time.parse_reminder(text)
+    schedule = reminder_time.resolve(parsed)
+    assert bool(schedule.question) == (sets is None)
+    assert sets is None or (parsed.title, schedule.when.hour, schedule.when.minute) == sets
+
+
+@pytest.mark.parametrize("answer,hour", [("subah", 7), ("shaam ko", 19), ("kal subah 8 baje", 8)])
+def test_hinglish_answer_to_the_apps_own_question(monkeypatch, answer, hour):
+    monkeypatch.setattr(reminder_time, "now_local", lambda: datetime(2027, 1, 1, 12, 47))
+    orchestrator = AssistantOrchestrator(brain=None)
+    assert orchestrator._create_plan("remind me to call nani tomorrow at 7", "chat")[0].tool_name is None
+    step = orchestrator._create_plan(answer, "chat")[0]
+    assert step.input_variables["title"] == "call nani" and f"2027-01-02 {hour:02}:00" in step.input_variables["when"]
+
+
+def test_an_answer_only_the_ai_can_read_keeps_its_question():
+    orchestrator = AssistantOrchestrator(brain=None)
+    orchestrator._create_plan("remind me to call nani tomorrow at 7", "chat")
+    try:
+        sent = orchestrator._with_open_question("subah wala")
+        assert "call nani tomorrow at 7" in sent and sent.endswith("subah wala")
+        assert reminder_time.earlier_words.get() == "remind me to call nani tomorrow at 7"
+        assert orchestrator._with_open_question("thanks") == "thanks" and not reminder_time.earlier_words.get()
+    finally:
+        reminder_time.earlier_words.set("")
+
+
+@pytest.mark.parametrize("way", ["send", "stream", "groq"])
+def test_nothing_is_done_twice_when_the_ai_stops_halfway(monkeypatch, way):
+    from core.brain.llm_providers import ProviderError
+    from core.brain.reasoning_engine import ReasoningEngine
+    from core.brain.tool_router import ToolRouter
+    saved = []
+    monkeypatch.setattr(everyday_tools, "_load_reminders", lambda: [])
+    monkeypatch.setattr(everyday_tools, "_save_reminders", lambda r: saved.extend(r))
+    monkeypatch.setattr(everyday_tools, "_schedule", lambda *a: None)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    router = ToolRouter()
+    router.register_callable(everyday_tools.create_reminder_or_timer, category="everyday")
+    act = router.get_all_callables()[0]
+    engine = ReasoningEngine(api_key="")
+    engine.groq_key = engine.openai_key = engine.ollama_host = None
+    engine._tools = [act]
+
+    def acts_then_fails(_):
+        act(title="call mom", when="tomorrow at 6 pm")
+        raise RuntimeError("503 UNAVAILABLE high demand")
+
+    def streams_then_fails(_):
+        acts_then_fails(_)
+        yield
+
+    if way == "groq":
+        call = SimpleNamespace(id="1", function=SimpleNamespace(name="create_reminder_or_timer", arguments='{"title": "call mom", "when": "tomorrow at 6 pm"}'))
+
+        def create(**kwargs):
+            if saved:
+                raise ProviderError("groq", "400", "400 tool_use_failed")
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="", tool_calls=[call]), finish_reason="tool_calls")])
+
+        engine.groq_key = "x"
+        monkeypatch.setattr("core.brain.reasoning_engine.OpenAICompatibleClient", lambda *a, **k: SimpleNamespace(
+            provider="groq", chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
+    else:
+        engine._client = SimpleNamespace(chats=SimpleNamespace(create=lambda **k: SimpleNamespace(send_message=acts_then_fails)))
+        engine._session_chats["default:default"] = SimpleNamespace(send_message=acts_then_fails, send_message_stream=streams_then_fails)
+    said = "remind me to call mom tomorrow at 6 pm"
+    reply = "".join(engine.stream_message(said, "sys")) if way == "stream" else engine.send_message(said)
+    assert len(saved) == 1 and "call mom: tomorrow at 6:00 PM" in reply
+
+
+def test_opening_a_website_counts_as_done(monkeypatch):
+    from core.brain.tool_router import ToolRouter
+    router = ToolRouter()
+    router.register_callable(automation_tools.open_application, category="automation")
+    monkeypatch.setattr("webbrowser.open", lambda url: True)
+    assert router.execute_tool("open_application", {"app_name": "youtube"}, interactive=False).success
+
+
+def test_ai_planner_leaves_reminders_to_the_chat(monkeypatch):
+    """The planner can't ask "when?", so its made-up time must not be saved."""
+    plan = '[{"step_id": "step_1", "description": "r", "tool_name": "create_reminder_or_timer", "input_variables": {"title": "x", "when": "tomorrow at 9 am"}}]'
+    orchestrator = AssistantOrchestrator(brain=None, reasoning_engine=SimpleNamespace(generate_text=lambda *a, **k: plan))
+    assert all(s.tool_name != "create_reminder_or_timer" for s in orchestrator._create_plan("mummy ko call karna yaad dilana, then batana", "task") or [])
+
+
+def test_ai_is_told_that_a_todo_does_not_ring(monkeypatch):
+    monkeypatch.setattr(everyday_tools, "_load_todos", lambda: [])
+    monkeypatch.setattr(everyday_tools, "_save_todos", lambda items: None)
+    def add():
+        return everyday_tools.manage_personal_notes_and_todos("add", content="buy milk")["message"]
+    assert "ring" not in add()
+    token = reminder_time.user_words.set("milk lana hai yaad dila dena")
+    try:
+        assert "will NOT ring" in add()
+    finally:
+        reminder_time.user_words.reset(token)

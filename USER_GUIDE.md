@@ -45,7 +45,7 @@ You can reopen the wizard any time with **Setup**, and change everything in **Se
 | "Remind me to take my medicine every day at 9 pm" | Repeats until you cancel it. Also works with weekdays ("every Monday and Friday at 5 pm") and "every 2 hours" |
 | "Show my reminders" | Lists them. Cancel one with the **✕** next to it at the top |
 | "Add buy milk to my to-do list" / "Show my to-do list" | Manages your to-dos (also in the bar at the top) |
-| "kal subah 7 baje utha dena" / "volme ful kro" / "remnd me in 10 min" | Casual words, typos and Hinglish work too (this needs the AI from step 2). It answers in your language |
+| "kal subah 7 baje utha dena" / "volme ful kro" / "remnd me in 10 min" | Casual words, typos and Hinglish work too (this needs the AI from step 2). The AI answers in your language; the app's own short questions are in English |
 | "Will it rain tomorrow?" | Weather now and for the next two days |
 | "WhatsApp Priya that I'm not coming tomorrow" | Opens WhatsApp with the message ready. **You** choose the chat and press send; Covemind never sends by itself |
 | "The screen is too bright" / "turn on dark mode" | Opens the right page of Windows Settings; you change it there |

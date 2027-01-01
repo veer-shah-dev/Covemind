@@ -95,9 +95,13 @@ def parse_structured_json_array(text: str) -> Optional[list[dict]]:
 # Something that happened, a "don't", or a text to write: about an action, not a request for one.
 _NOT_A_COMMAND = re.compile(
     r"^(?:(?:so|and|but|well|today|yesterday|finally)\s+)*(?:i|we|he|she|they)(?:\s+|'ve\s+)(?:(?:have|had|finally|just|already|[a-z]+ly)\s+)*"
-    r"(?:(?!need)[a-z]+ed|did|made|got|had|was|were|went|saw|read|wrote|lost|forgot|put|set)\b(?!.*\b(?:please|can you|could you)\b)"
-    r"|^(?:don'?t|do not|never)\b"
+    r"(?:(?!need)[a-z]+ed|did|made|got|had|was|were|went|saw|read|wrote|lost|forgot|put|set)\b(?!.*(?:\b(?:please|can you|could you)\b|[,.;]\s*(?:so\s+|now\s+|just\s+)?(?:show|open|mute|organi[sz]e|clean|list|check|delete|add|turn|tell|give|mark)\b))"
+    r"|^should\s+(?:i|we)\b|^(?:don'?t|do not|never)\b(?!\s+(?:mind|worry|forget)\b)"
     r"|^(?:write|compose|create|make|give me|tell me)\s+(?:me\s+)?(?:an?\s+|some\s+)?(?:[a-z]+\s+){0,2}(?:essay|poem|story|paragraph|speech|song|joke|letter)\b", re.I)
+
+
+_DONT = re.compile(r"\b(?:don'?t|do not|never|not to|stop|(?:can|could) you not|shouldn'?t)\s+(?:\w+\s+)?(?:mut|empty|clear|organi[sz]|clean|declutter|tidy"
+                   r"|delet|remov|lock|open|clos|shut|creat|writ|copy|undo)\w*", re.I)
 
 
 def with_current_time(message: str) -> str:
@@ -129,7 +133,7 @@ class AssistantOrchestrator:
         self._fallback_active_task: Optional[AssistantTask] = None
         self._execution_history: list[AssistantTask] = []
         # Reminders waiting for a time, keyed by session: (what we understood, expiry)
-        self._pending_reminders: dict[str, tuple[reminder_time.Parsed, float]] = {}
+        self._pending_reminders: dict[str, tuple[reminder_time.Parsed, float, str]] = {}  # with the user's words
 
         log.info("AssistantOrchestrator online (Phase 3.5 Hardened).")
 
@@ -512,7 +516,7 @@ class AssistantOrchestrator:
                         )
                     except TypeError:
                         enriched = await self.brain.context.build_enriched_prompt(raw_text)
-                    enriched = with_current_time(enriched)
+                    enriched = with_current_time(self._with_open_question(enriched))
                     system_prompt = self.brain._get_system_prompt()
                     full_chunks = []
                     # StreamingManager does not persist directly; persistence is governed below by AssistantOrchestrator
@@ -699,6 +703,8 @@ JSON:"""
                         input_variables=item.get("input_variables", {}),
                         dependencies=item.get("dependencies", [])
                     ))
+                if any(s.tool_name == "create_reminder_or_timer" for s in steps):
+                    return None  # the chat step can: it knows what the user said and asks for a missing time
                 if steps:
                     return steps
         except Exception as e:
@@ -730,7 +736,7 @@ JSON:"""
     def _pending_reminder(self) -> Optional[reminder_time.Parsed]:
         now = time.monotonic()
         self._pending_reminders = {k: v for k, v in self._pending_reminders.items() if v[1] > now}
-        return self._pending_reminders.get(self._session_key(), (None, 0))[0]
+        return self._pending_reminders.get(self._session_key(), (None,))[0]
 
     def _drop_pending_reminder(self, text: str) -> bool:
         """True when `text` calls off a reminder we were asking about."""
@@ -744,17 +750,33 @@ JSON:"""
         running = active and active.status in (TaskStatus.EXECUTING, TaskStatus.PLANNING, TaskStatus.WAITING_FOR_CONFIRMATION)
         return not (running and self.context_tracker.is_cancellation(text))  # "stop" is also for the running task
 
+    def _with_open_question(self, message: str) -> str:
+        """An answer the rules can't read ("subah saat baje") goes to the AI together with what it answers."""
+        asked = self._pending_reminders.pop(self._session_key(), None)
+        open_request = asked[2] if asked and asked[1] > time.monotonic() else ""
+        reminder_time.earlier_words.set(open_request)
+        return f'[You just asked the user when, about their request: "{open_request}"]\n{message}' if open_request else message
+
+    def _ai_ready(self) -> bool:
+        """An online AI that can set reminders; the offline model chats without tools."""
+        engine = getattr(self.brain, "reasoning", None)
+        return not getattr(engine, "is_offline", False) and any(getattr(engine, k, None) for k in ("_client", "groq_key", "openai_key"))
+
     def _plan_reminder(self, user_request: str) -> Optional[TaskStep]:
         """Set the reminder, or ask when the time is unclear. None when this isn't about one."""
         text = re.sub(r"\s*\(Target item: .*\)$", "", user_request, flags=re.S)
         pending = self._pending_reminder()
-        parsed = reminder_time.parse_reminder(text) or (pending and reminder_time.parse_answer(pending, text))
+        request = reminder_time.parse_reminder(text)
+        parsed = request or (pending and reminder_time.parse_answer(pending, text))
         if not parsed:
             return None
         schedule = reminder_time.resolve(parsed)
+        if request and schedule.question and reminder_time.has_hinglish_time(text) and self._ai_ready():
+            return self._conversational_step(user_request)  # "remind me kal subah 7 baje": the AI can read it
         if schedule.question:
             if parsed.resumable:
-                self._pending_reminders[self._session_key()] = (parsed, time.monotonic() + self.PENDING_REMINDER_SECONDS)
+                self._pending_reminders[self._session_key()] = (
+                    parsed, time.monotonic() + self.PENDING_REMINDER_SECONDS, text)
             return self._clarify_step(schedule.question)
         args = {"title": parsed.title, "message": parsed.title}
         if parsed.delta is not None and parsed.clock is None and not schedule.repeat:
@@ -791,7 +813,7 @@ JSON:"""
             # The AI plans both parts; a keyword rule below would do one and silently drop the reminder.
             return [self._conversational_step(user_request)]
 
-        if _NOT_A_COMMAND.match(command):
+        if _NOT_A_COMMAND.match(command) or _DONT.search(user_request):
             # The rules below look for words anywhere: "I organized my desktop myself" would reorganize it.
             return [self._conversational_step(user_request)]
 
@@ -1043,7 +1065,7 @@ JSON:"""
         # Weather
         if "weather" in req_lower and not re.search(
                 r"\b(?:explain|why|causes?|affects?|about how|describe|homework|essay|lines|paragraph)\b", req_lower):
-            city_match = re.search(r"weather\s+(?:in|for|at|of)\s+([a-zA-Z\s]+?)(?:\?|$|\.|\s+today|\s+tomorrow)", user_request, re.IGNORECASE)
+            city_match = re.search(r"weather\s+(?:like\s+)?(?:in|for|at|of)\s+([a-zA-Z\s]+?)(?:\?|$|\.|\s+today|\s+tomorrow)", user_request, re.IGNORECASE)
             city = city_match.group(1).strip() if city_match else None
             # Dedicated weather service (wttr.in): reliable, no API key, no search scraping.
             # An empty location uses the user's saved city or their IP location.
@@ -1063,7 +1085,9 @@ JSON:"""
         # Personal To-dos & Notes (Phase 5.0)
         if any(p in req_lower for p in ("add to my to-do", "add to my todo", "add to my to dos", "add to todo", "add to to-do", "add a todo", "add a to-do", "new todo", "new to-do", "create a todo", "create a to-do", "create todo", "create to-do")) or \
            (req_lower.startswith("add ") and any(w in req_lower for w in ("todo", "to-do", "task to my list", "item to my list"))):
-            title = re.sub(r"^(?:add\s+)?(?:a\s+)?(?:new\s+)?(?:to-?do(?:\s+item)?|task)\s*(?::\s*)?", "", user_request, flags=re.IGNORECASE).strip()
+            # "add to my to-do list: buy milk" -> "buy milk"
+            title = re.sub(r"^(?:please\s+)?(?:add|put|write)\b[^:]*\b(?:list|to-?\s?dos?)\s*:\s*(?=\S)", "", user_request, flags=re.IGNORECASE)
+            title = re.sub(r"^(?:add\s+)?(?:a\s+)?(?:new\s+)?(?:to-?do(?:\s+item)?|task)\s*(?::\s*)?", "", title, flags=re.IGNORECASE).strip()
             title = re.sub(r"\s+to\s+my\s+(?:to-?do\s+)?list.*$", "", title, flags=re.IGNORECASE).strip()
             # "Add buy milk to my to-do list" -> "buy milk" (the verb is not part of the task)
             title = re.sub(r"^(?:please\s+)?(?:add|put)\s+", "", title, flags=re.IGNORECASE).strip()
@@ -1081,10 +1105,10 @@ JSON:"""
             ]
 
         if any(p in req_lower for p in ("complete todo", "complete to-do", "finish todo", "finish to-do", "mark todo", "mark to-do")) or \
-           (any(w in req_lower for w in ("mark", "complete", "finish")) and any(w in req_lower for w in ("done", "completed"))):
+           re.search(r"\bmark\b.*\b(?:done|completed?|finished)\b", req_lower):
             target = re.sub(r"^(?:mark\s+(?:the\s+)?(?:to-?do\s+|task\s+)?|complete\s+(?:the\s+)?(?:to-?do\s+|task\s+)?|finish\s+(?:the\s+)?(?:to-?do\s+|task\s+)?)", "", user_request, flags=re.IGNORECASE).strip()
             target = re.sub(r"\s+as\s+(?:done|completed).*$", "", target, flags=re.IGNORECASE).strip()
-            target = re.sub(r"\s+done.*$", "", target, flags=re.IGNORECASE).strip()
+            target = re.sub(r"\s+(?:done|completed?|finished)\b.*$", "", target, flags=re.IGNORECASE).strip()
             return [
                 TaskStep(
                     step_id="step_1",
@@ -1166,7 +1190,7 @@ JSON:"""
             ]
 
         # Folder smart organization & undo
-        if any(w in req_lower for w in ("clean up", "organiz", "declutter", "tidy")) and any(w in req_lower for w in ("downloads", "desktop", "folder", "documents")):
+        if re.search(r"\b(?:clean up|organi[sz]e|preview organi[sz]ing|declutter|tidy)\b", req_lower) and any(w in req_lower for w in ("downloads", "desktop", "folder", "documents")):
             target_dir = "Downloads" if "downloads" in req_lower else ("Desktop" if "desktop" in req_lower else "Documents" if "documents" in req_lower else ".")
             dry_run = "preview" in req_lower or "dry run" in req_lower or "would" in req_lower
             return [
@@ -1671,7 +1695,7 @@ JSON:"""
         """Answer a conversational request through the brain's chat session."""
         session_id = getattr(task, "session_id", None)
         user_id = getattr(task, "user_id", None)
-        enriched = with_current_time(self._enrich_prompt_sync(user_request, session_id, user_id))
+        enriched = with_current_time(self._with_open_question(self._enrich_prompt_sync(user_request, session_id, user_id)))
         reasoning = self.brain.reasoning
         try:
             try:
@@ -1699,7 +1723,7 @@ JSON:"""
             session_id = getattr(task, "session_id", None)
             user_id = getattr(task, "user_id", None)
             if self.brain and hasattr(self.brain, "context") and hasattr(self.brain, "reasoning"):
-                enriched = with_current_time(self._enrich_prompt_sync(user_request, session_id, user_id))
+                enriched = with_current_time(self._with_open_question(self._enrich_prompt_sync(user_request, session_id, user_id)))
                 raw_res = self.brain.reasoning.send_message(
                     enriched, raw_message=user_request, session_id=session_id, user_id=user_id
                 )

@@ -12,7 +12,7 @@ from enum import Enum
 
 from core.logger import log, error_log
 from core.security import guard, RiskLevel, UNTRUSTED_SOURCE_TOOLS
-from core.brain.task_model import current_turn_security
+from core.brain.task_model import current_turn_security, turn_actions
 
 
 def _activity(kind: str, **fields) -> None:
@@ -117,6 +117,22 @@ def jarvis_tool(
         return func
 
     return decorator
+
+
+# Only look something up; running them again changes nothing.
+SAFE_TO_REPEAT = {
+    "web_search", "search_news", "get_weather", "fetch_webpage", "read_and_summarize_webpage", "read_file", "list_directory",
+    "find_files", "search_in_files", "get_file_info", "get_system_info", "list_open_windows", "analyze_screen",
+    "summarize_local_document", "generate_daily_briefing", "get_active_window_context", "list_scheduled_tasks", "graphify_query",
+}
+
+
+def _in_plain_words(result: Any) -> str:
+    if not isinstance(result, dict):
+        return str(result)[:300]
+    if result.get("when_text"):
+        return f"{result.get('title', 'Reminder')}: {result['when_text']}"
+    return str(result.get("message") or result.get("action") or "the action you asked for")[:300]
 
 
 def no_such_tool(name: str, known: list[str]) -> str:
@@ -623,6 +639,12 @@ class ToolRouter:
             _activity("tool", tool=name, risk=eff_risk.value, args=args,
                       ok=bool(ver_res.verified and not is_error_str),
                       summary=result_summary, ms=round(elapsed_ms))
+
+            # Remembered so that a request is never carried out twice when the AI drops out halfway.
+            done = turn_actions.get()
+            if done is not None and name not in SAFE_TO_REPEAT and args.get("action") != "list":
+                ok = ver_res.verified and not is_error_str
+                done.append(_in_plain_words(result) if ok else f"I tried, but could not confirm it: {ver_res.details or result_summary}")
 
             # If post-conditions were unverified or tool returned error, fail execution
             if not ver_res.verified or is_error_str:

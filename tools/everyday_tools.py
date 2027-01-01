@@ -435,10 +435,9 @@ def create_reminder_or_timer(title: str, trigger_in_seconds: int = 0, message: s
         schedule = reminder_time.Schedule(datetime.now() + timedelta(seconds=trigger_in_seconds))
     else:
         schedule = reminder_time.Schedule(question=reminder_time.ASK_WHEN)
-    waiting = not when.strip() or bool(re.match(r"\s*in\b", when, re.I))
-    question = schedule.question or reminder_time.question_if_ai_guessed(schedule, waiting)
+    question = schedule.question or reminder_time.question_if_ai_guessed(schedule, when)
     if question:
-        return {"success": False, "error": question}
+        return {"success": False, "error": question, "next_step": "Ask the user this now. Don't try another time yourself."}
 
     reminder_id = f"rem_{uuid.uuid4().hex[:8]}"
     trigger_epoch = schedule.when.timestamp()
@@ -993,6 +992,8 @@ def manage_personal_notes_and_todos(
                 "content": item_text,
                 "status": "pending",
                 "message": f"Added \"{item_text}\" to your {'to-dos' if cat == 'todo' else cat + 's'}."
+                           # the AI called this "a reminder", and the user would wait for it to ring
+                           + (" It will NOT ring: don't call it a reminder, and if the user wanted one, ask when." if reminder_time.user_words.get() else "")
             }
 
         elif act == "list":
@@ -1352,25 +1353,23 @@ def compose_and_launch_message(
         if chan == "gmail":
             url_opened = f"https://mail.google.com/mail/?view=cm&fs=1&to={to_enc}&su={su_enc}&body={body_enc}"
             try:
-                webbrowser.open(url_opened)
-                client_launched = True
+                client_launched = bool(webbrowser.open(url_opened))
             except Exception as e:
                 log.warning(f"Could not open Gmail compose URL: {e}")
         elif chan in ("mailto", "email"):
             url_opened = f"mailto:{clean_recipient}?subject={su_enc}&body={body_enc}"
             try:
-                webbrowser.open(url_opened)
-                client_launched = True
+                client_launched = bool(webbrowser.open(url_opened))
             except Exception as e:
                 log.warning(f"Could not open mailto URL: {e}")
 
         elif chan == "whatsapp":
-            # A name can't be looked up: WhatsApp then asks the user to choose the chat.
+            # Only a full international number works; otherwise WhatsApp asks the user to choose the chat.
             digits = re.sub(r"\D", "", clean_recipient)
-            url_opened = f"https://wa.me/{digits if len(digits) >= 11 else ''}?text={body_enc}"
+            full_number = digits if re.match(r"[1-9][0-9]{10}", digits) else ""
+            url_opened = f"https://wa.me/{full_number}?text={body_enc}"
             try:
-                webbrowser.open(url_opened)
-                client_launched = True
+                client_launched = bool(webbrowser.open(url_opened))
             except Exception as e:
                 log.warning(f"Could not open WhatsApp: {e}")
 

@@ -164,17 +164,21 @@ def _clock(m: re.Match) -> Optional[tuple[int, int, bool]]:
 _SPELLINGS = [(re.compile(p, re.I), new) for p, new in (
     (r"[’‘`]", "'"),
     (r"\b(?:dialy|daliy|dayly|evr?r?yday|everday|evry\s*day|every\s+day)\b", "everyday"),
-    (r"(?:^|(?<=\bremind me ))kal\b(?!\s+ho\b)", "tomorrow"),  # also "yesterday", but a reminder is always ahead
-    (r"(?:^|(?<=\bremind me ))parson?\b", "day after tomorrow"),
+    # "kal" can also be yesterday ("kal exam tha"), but not right next to the request
+    (r"(?:^(?=kal\s+(?:remind|wake|set|alarm|at\b|\d))|(?<=\bremind me ))kal\b(?!\s+ho\b)", "tomorrow"),
+    (r"(?:^(?=parson?\s+(?:remind|wake|set|alarm|at\b|\d))|(?<=\bremind me ))parson?\b", "day after tomorrow"),
     (r"\b(?:mrng|mrning|mornin|moring)\b", "morning"),
     (r"\b(?:evng|evning|eveing)\b", "evening"),
     (r"(?<=\d)\s+(?=(?:st|nd|rd|th)\b)", ""),                                # "20 th"
     (r"(?<!\ba\s)\bcouple\s+of\b", "a couple of"),
     (r"\band\s+half\b", "and a half"),
-    # "at 4, no wait, make it 5 pm": only the corrected time counts
-    (r"\b(at|for|in)\s+\d[\d:.]*\s*(?:[ap]\.?m\.?|min(?:ute)?s?|hours?)?[\s,.]*\b(?:no\s*,?\s*(?:wait|sorry)|wait|sorry|i\s+mean|actually)\b[\s,]*(?:no\b[\s,]*)?(?:i\s+mean\s+)?(?:make\s+it\s+)?(?:(at|in)\s+)?(?=\d)",
+    # "at 4, no wait, make it 5 pm": only the corrected time counts. It must be a whole time ("actually 3 friends" isn't).
+    (r"\b(at|for|in)\s+\d[\d:.]*\s*(?:[ap]\.?m\.?|min(?:ute)?s?|hours?)?[\s,.]*\b(?:no\s*,?\s*(?:wait|sorry)|wait\s+no|sorry|i\s+mean|actually)\b"
+     r"[\s,]*(?:no\b[\s,]*)?(?:i\s+mean\s+)?(?:make\s+it\s+)?(?:(at|in)\s+)?"
+     r"(?=\d{1,2}(?:[:.][0-5]\d)?\s*(?:[ap]\.?m\b\.?|min(?:ute)?s?|hours?)?\s*(?:$|[,.!?]|(?:to|for|please|today|tomorrow|tonight|in|on)\b))",
      lambda m: f"{m.group(2) or m.group(1)} "),
-    (r"\b(\d{1,2}):([0-5]\d)\s*(?:hours|hrs)\b(?<!\bat)", r"\1 hours \2 minutes"),  # "in 1:30 hours"
+    (r"(?:(?<=\bin )|(?<=\btimer for ))(\d{1,2}):([0-5]\d)\s*(?:hours|hrs)\b", r"\1 hours \2 minutes"),  # "in 1:30 hours"
+    (r"\b([01]?\d|2[0-3]):?([0-5]\d)\s*(?:hours|hrs)\b", r"\1:\2"),                                # "at 18:30 hrs", "0700 hrs"
     (rf"\b(hours?|hrs?)\s+(?:and\s+)?(\d{{1,2}}|{_MIN_WORDS})(?=\s*(?:$|[,.!?]|to\b))", r"\1 \2 minutes"),  # "1 hour and 15"
     (rf"\b({_NUM}\s*(?:days?|weeks?))\s+from\s+today\b", r"in \1"),
     (r"\b(?:in\s+about|in\s+around|within)\s+(?=\S+\s*\S*\s*(?:sec|min|hour|hr))", "in "),
@@ -471,16 +475,17 @@ _FILLER = re.compile(r"^(?:(?:um+|uh+|hey|hi|ok|okay|so|please|just|covemind|jar
 _TRIGGER = re.compile(r"\b(?:remind\s+me|don'?t\s+let\s+me\s+forget|wake\s+me(?:\s+up)?)\b", re.I)
 _TIMER = re.compile(
     rf"^(?!(?:the|my)\b)(?:(?:set|start|create|add|make|put|begin|run|schedule|give|i\s+need|i\s+want|need)\s+(?:me\s+)?(?:up\s+|on\s+)?)?"
-    rf"(?:(?:(?:an?|my|another)\s+[a-z]+(?=\s+(?:timer|alarm)\b)|an?|one|another|the|my|new|quick|daily|repeating|recurring|{_DUR}(?:[\s-]+[a-z]+)?)[\s-]+)*?(?:(?:countdown|cooking|egg|pomodoro|study|break|tea|workout|kitchen|daily)\s+)?"
+    rf"(?:(?:(?:an?|my|another)\s+[a-z]+(?=\s+(?:timer|alarm)\b)|an?|one|another|the|my|new|quick|daily|repeating|recurring|{_DUR}(?:[\s-]+[a-z]+)?)[\s-]+){{0,5}}?(?:(?:countdown|cooking|egg|pomodoro|study|break|tea|workout|kitchen|daily)\s+)?"
     r"(?P<kind>timer|alarm|reminder)\b(?!\s+(?:app|application|script|program|function|component|widget|button|feature|page|email|code|in\s+(?:python|javascript|java|html|react|excel))\b)", re.I)
 # Questions, memory recall and requests about existing reminders are not new reminders.
 _NOT_NEW = re.compile(
     r"\bremind\s+me\s+(?:why|what|who|whose|how|where|which|when|whether|if)\b"
-    r"|\b(?:forgot|failed|supposed)\s+to\s+remind\b|\b(?:do\s+not|don'?t|never|stop|didn'?t|did\s+not|did\s+you|why)\b[^.]{0,20}\bremind"
+    r"|\b(?:forgot|failed|supposed)\s+to\s+remind\b|\b(?:do\s+not|don'?t(?!\s+forget\s+to\b)|never|stop|didn'?t|did\s+not|did\s+you|why)\b[^.]{0,20}\bremind"
     r"|^(?:how|why|what|who|explain|describe|tell\s+me|show|list|check|cancel|delete|remove|stop|clear|when)\b", re.I)
 
 
 _OTHER_COMMAND = re.compile(r"^(?:add|put|open|check|search|find|play|send|write|translate|delete|show|get|give|summari[sz]e|create|type)\b", re.I)
+_EARLIER = re.compile(r"\b(?:actually|sorry|no|wait|make\s+it|i\s+mean)\b[\s,]*(?:an?|\w+|half\s+an)\s+(?:hours?|hrs?|minutes?|mins?)\s+(?:earlier|later|sooner)\b", re.I)
 _TODO_NOTE = re.compile(r"^(?:add|put|write|note)\b[^:]*\b(?:list|to-?\s?dos?|notes?)\b\s*[:-]", re.I)
 
 
@@ -524,6 +529,10 @@ def parse_reminder(text: str) -> Optional[Parsed]:
         wake = kind == "alarm"
     title = _tidy(after) or _tidy(before)
     fallback = {"timer": "Timer", "alarm": "Alarm"}.get(kind) or ("Wake up" if wake else "Reminder")
+    if _EARLIER.search(clean):  # "at 6 pm, actually 1 hour earlier"
+        parsed = replace(parsed, question=ASK_WHEN)
+    elif re.search(r"\b(?:kal(?!\s+ho\b)|parson?)\b", rest, re.I):  # yesterday or tomorrow? "at 5 pm kal", "kal exam tha, ..."
+        parsed = replace(parsed, question="Should I remind you today or tomorrow, and at what time?")
     return replace(parsed, title=title or fallback, wake=wake)
 
 
@@ -544,6 +553,11 @@ def parse_answer(pending: Parsed, text: str) -> Optional[Parsed]:
     if pending.timer and (m := re.fullmatch(r"\W*(\d{1,3})(?:\s+please)?\W*", text)) and int(m.group(1)):
         return replace(pending, question=None, number=int(m.group(1)))
     text = re.sub(r"^\W*(?:(?:around|about|maybe|by)\s+)+", "", text, flags=re.I)
+    for hinglish, english in (("suba+h|subeh|subh|savere|savare", "morning"), ("sha+m|sanje", "evening"), ("raat|raate", "night"),
+                              ("dopahar|dopaher|bapore", "afternoon"), ("kal|kaa?le", "tomorrow"), ("parson?", "day after tomorrow")):
+        text = re.sub(rf"\b(?:{hinglish})\b(?:\s+(?:ko|me|mein))?", english, text, flags=re.I)
+    text = re.sub(r"(\d)\s*ba?je\b", r"\1 o'clock", text, flags=re.I)
+    text = re.sub(r"(\d+\s*(?:min(?:ute)?s?|hours?))\s+(?:baad|me|mein)\b", r"in \1", text, flags=re.I)
     m = re.fullmatch(rf"\W*(?:(?:it's|its|in|at|the)\s+)*{_AMPM}(?:\s+please)?\W*", text, re.I)
     if m and pending.clock and not pending.clock[2]:
         hour, minute, _ = pending.clock
@@ -691,29 +705,57 @@ def next_repeat(repeat: dict, last: datetime, now: datetime) -> datetime:
 
 # What the user wrote in this and the last few messages while the AI is answering; None for the built-in rules.
 user_words: ContextVar[Optional[str]] = ContextVar("user_words", default=None)
-_SAYS_A_TIME = re.compile(
-    r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|half|quarter|noon|midnight"
-    r"|sec(?:ond)?s?|min(?:ute)?s?|minat|minit|h(?:ou)?rs?|ba?je?|bajkar|ba[dj]kar|g[ha]+nt[aeo]n?|vag[ey]+|vagya|kalaa?k)\b"
-    r"|बजे|घंट|घण्ट|मिनट|मिनिट|વાગ|કલાક|મિનિટ", re.I)
+# The request a built-in question was about, when the answer goes to the AI ("remind me to call nani" -> "subah saat baje").
+earlier_words: ContextVar[str] = ContextVar("earlier_words", default="")
+
+_HOUR_WORDS = {w: i for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)} | {
+    "noon": 12, "midday": 12, "midnight": 12}
+_CLOCK_UNIT = re.compile(r"(?:\b|\d)(?:ba?je?|bajkar|ba[dj]kar|vag[ey]+|vagya|o'?clock)\b|बजे|વાગ", re.I)
+_LENGTH_UNIT = re.compile(r"(?:\b|\d)(?:sec(?:ond)?s?|min(?:ute)?s?|minat|minit|mnts?|h(?:ou)?rs?|hourly|g[ha]+nt[aeo]n?|kalaa?k|di?n|days?|(?<!next )weeks?|(?<!agle )(?<!agale )(?<!aavta )hafte)\b"
+                          r"|घंट|घण्ट|मिनट|मिनिट|दिन|કલાક|મિનિટ|દિવસ", re.I)
+_HALF_OF_DAY = re.compile(  # "subah", "shaam", "savare", "sanje" ... in the spellings people use
+    r"\d\s*[ap]\.?\s?m\b|(?<!\bi )\b(?:a\.?m|p\.?m)\b|\b(?:morn\w*|moring|mrn\w*|mng|sub+h?a+h?|subhe|subeh|subh|su?bah|sbh|bhor|s[au]v[ae]+re?|saw[ae]re?|tadke"
+    r"|evening|evenin|evng|evning|eveing|eve|sha*m|sa+nje?|(?:mid|to)?night|nite|tonite|raat\w{0,4}|rat|ratko|after\s?no+n|aft?r?no+n|noon|do?p[ae]h[ae]?r|dupahar|bapor\w*"
+    r"|wake|u[ta]h?a\s?(?:dena|dijiye|do|djo|dejo|jo)|uthadjo|jaga\w*)\b"
+    r"|(?<![\d:.])(?:0\d|1[3-9]|2[0-3])(?:[:.][0-5]\d\b|(?:[0-5]\d)?\s*(?:ba?je|hrs|hours)\b)"
+    r"|सुबह|सवेरे|तड़के|शाम|रात|दोपहर|સવાર|સાંજ|રાત|બપોર", re.I)
 
 
-_SAYS_HALF_OF_DAY = re.compile(  # "subah", "shaam", "savare", "sanje" ... in the spellings people use
-    r"\d\s*[ap]\.?\s?m\b|\b(?:[ap]\.?m|mo?r?n(?:in)?g?|morning|subh?a?h?e?|s[ua]bah|s[au]v[ae]+r\w*|saw[ae]r\w*|ev\w*ng|evening|eve|sh?a+m|sa+nj\w*"
-    r"|(?:to|mid)?ni(?:gh)?te?|tonight|midnight|night|ra+ti?e?|after\s?noon|noon|do?p[ae]h\w*|dupahar|bapor\w*)\b"
-    r"|\b(?:1[3-9]|2[0-3])(?:[:.]?[0-5]\d)?\b|सुबह|सवेरे|शाम|रात|दोपहर|સવાર|સાંજ|રાત|બપોર", re.I)
+def has_hinglish_time(text: str) -> bool:
+    """Time words the built-in rules don't read: "kal subah 7 baje"."""
+    return bool(re.search(r"\b(?:kal(?!\s+ho\b)|parson?|aaj|suba+h|savere|sha+m|raat|dopahar|baad|savare|sanje|kaa?le)\b", text, re.I) or _CLOCK_UNIT.search(re.sub(r"o'?clock", "", text)))
 
 
-def question_if_ai_guessed(schedule: Schedule, waiting: bool) -> Optional[str]:
+def _said_hours(said: str) -> set[int]:
+    """Every clock hour (1-12) the words could mean: "1830", "6:15", "nine"."""
+    hours = {_HOUR_WORDS[w] for w in re.findall(r"[a-z]+", said.lower()) if w in _HOUR_WORDS}
+    for digits in re.findall(r"\d{1,4}", said):
+        n = int(digits)
+        for hour in {n, n // 100} if n >= 100 else {n}:
+            if hour <= 24:
+                hours.add(hour % 12 or 12)
+    return hours
+
+
+def question_if_ai_guessed(schedule: Schedule, when: str) -> Optional[str]:
     """The question to ask when the AI filled in a time, or a morning/evening, that the user never said."""
     said = user_words.get()
-    if said is None or schedule.question:
+    if said is None or schedule.question or not schedule.when:
         return None
-    if not _SAYS_A_TIME.search(said):
+    # "in 2 hours" is a wait; "in 7 days at 10 am" names an hour, which must be the user's.
+    waiting = not when.strip() or (re.match(r"\s*(?:in|after)\s+(?!the\b)", when, re.I) and not re.search(r"\bat\b|\d\s*[ap]\.?m\b|\d:\d", when, re.I))
+    if waiting or "seconds" in (schedule.repeat or {}):
+        if _LENGTH_UNIT.search(said):
+            return None
+        return "Put the user's own time words in `when`; don't calculate." if _CLOCK_UNIT.search(said) or _HALF_OF_DAY.search(said) else ASK_WHEN
+    # "buy 3 apples" is no reason for 9 o'clock. ("paune 7" is 6:45, so the next hour counts as well.)
+    hours, hour = _said_hours(said), schedule.when.hour % 12 or 12
+    if hour not in hours and not (schedule.when.minute >= 30 and hour % 12 + 1 in hours) and not _CLOCK_UNIT.search(said):
         return ASK_WHEN
     # As for the built-in rules: today "at 6" is the next 6 o'clock, on another day it is unclear.
-    if waiting or not schedule.when or (schedule.when.date() == now_local().date() and not schedule.repeat) or "seconds" in (schedule.repeat or {}):
+    if (schedule.when.date() == now_local().date() and not schedule.repeat) or _HALF_OF_DAY.search(said):
         return None
-    return None if _SAYS_HALF_OF_DAY.search(said) else _ask_am_pm(schedule.when.hour % 12 or 12, schedule.when.minute)
+    return _ask_am_pm(hour, schedule.when.minute)
 
 
 def read_when(text: str) -> Schedule:

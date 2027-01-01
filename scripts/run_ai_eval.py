@@ -20,7 +20,7 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -84,7 +84,7 @@ class Model:
                         saved.write_text(json.dumps(message), encoding="utf-8")
                     return message
                 problem = f"{r.status_code} {r.text[:300]}"
-                if r.status_code not in (429, 500, 502, 503):
+                if r.status_code not in (429, 500, 502, 503) or "PerDay" in r.text:  # used up until tomorrow
                     break
             except httpx.HTTPError as e:
                 problem = repr(e)
@@ -97,10 +97,11 @@ def pretend(name: str, args: dict) -> str:
     if name == "create_reminder_or_timer":
         from core import reminder_time
         when = args.get("when") or ""
-        schedule = reminder_time.read_when(when) if when else reminder_time.Schedule()
-        question = schedule.question or reminder_time.question_if_ai_guessed(schedule, not when or when.lower().startswith("in "))
+        schedule = reminder_time.read_when(when) if when else reminder_time.Schedule(
+            reminder_time.now_local() + timedelta(seconds=args.get("trigger_in_seconds") or 0))
+        question = schedule.question or reminder_time.question_if_ai_guessed(schedule, when)
         if question:
-            return json.dumps({"success": False, "error": question})
+            return json.dumps({"success": False, "error": question, "next_step": "Ask the user this now. Don't try another time yourself."})
     if name == "list_and_manage_reminders" and args.get("action", "list") == "list":
         return json.dumps({"success": True, "active_reminders": [{"reminder_id": "rem_1", "title": "Alarm", "when_text": "tomorrow at 7:00 AM"}]})
     if name in ("find_files", "list_directory"):
@@ -153,7 +154,6 @@ def judge(case: dict, got: dict) -> str:
     if name not in expect:
         return f"chose {name} {json.dumps(args, ensure_ascii=False)[:110]}"
     if name == "create_reminder_or_timer" and (case.get("when") or case.get("repeat")):
-        from datetime import timedelta
         from core import reminder_time
         seconds = args.get("trigger_in_seconds") or 0
         s = reminder_time.read_when(args["when"]) if args.get("when") else reminder_time.Schedule(EVAL_NOW + timedelta(seconds=seconds))

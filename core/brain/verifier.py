@@ -12,6 +12,7 @@ from typing import Optional, Any
 from dataclasses import dataclass
 from enum import Enum
 from core.logger import log
+from core.websites import WEBSITES
 
 class VerificationLevel(str, Enum):
     LEVEL_1 = "LEVEL_1" # Tool returned without exception
@@ -117,6 +118,9 @@ class ResultVerifier:
         # ── 1. Application Launch Verification ──
         if t_name in ("open_application", "launch_app"):
             app_query = args.get("app_name", "").lower()
+            if app_query.strip() in WEBSITES:  # a browser tab, not a process called "youtube"
+                opened = str(raw_result).startswith("Opened")
+                return VerificationResult(verified=opened, level=VerificationLevel.LEVEL_1, details=str(raw_result))
             return ResultVerifier.verify_process_running(app_query)
 
         # ── 2. File Write Verification ──
