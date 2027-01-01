@@ -101,6 +101,11 @@ _NOT_A_COMMAND = re.compile(
     r"|^(?:write|compose|create|make|give me|tell me)\s+(?:me\s+)?(?:an?\s+|some\s+)?(?:[a-z]+\s+){0,2}(?:essay|poem|story|paragraph|speech|song|joke|letter)\b", re.I)
 
 
+# "Will it rain in Surat tomorrow?", "Should I take an umbrella?"; the group is the place and day.
+_RAIN = re.compile(
+    r"(?:will it (?:be )?rain(?:y|ing)?|is it (?:raining|(?:going to|gonna) rain)|(?:do|will|should) (?:i|we) (?:need|take|carry|bring) (?:an? |my )?(?:umbrella|raincoat))"
+    r"((?: (?:today|tonight|now|tomorrow|this (?:morning|afternoon|evening)|in|at|near|around)\b.*)?)", re.I)
+
 # Polite or chatty beginnings that change nothing about the command after them.
 _LEAD_IN = re.compile(
     r"^(?:(?:please|pls|plz|just|now|so|ok|okay|then|also|kindly|quickly|yes|first|bro|bhai|yaar|hey|hi|(?:can|could|would|will) (?:you|u)(?! not\b)|help me(?: to)?"
@@ -893,7 +898,7 @@ JSON:"""
             # The AI plans both parts; a keyword rule below would do one and silently drop the reminder.
             return [self._conversational_step(user_request)]
 
-        if _NOT_A_COMMAND.match(command) :
+        if _NOT_A_COMMAND.match(command) and not _RAIN.fullmatch(command):
             # The rules below look for words anywhere: "I organized my desktop myself" would reorganize it.
             return [self._conversational_step(user_request)]
 
@@ -1162,10 +1167,12 @@ JSON:"""
                 )
             ]
 
-        # Weather
-        if "weather" in req_lower and not re.search(
+        # Weather. "Will it rain tomorrow?" gets the same forecast, which has the chance of rain.
+        rain = _RAIN.fullmatch(core)
+        weather_request = f"weather{rain.group(1)}" if rain else user_request
+        if (rain or "weather" in req_lower) and not re.search(
                 r"\b(?:explain|why|causes?|affects?|about how|describe|homework|essay|lines|paragraph)\b", req_lower):
-            city = _weather_city(user_request)
+            city = _weather_city(weather_request)
             if city is None:  # a place or question we can't read: the user's own city would be a wrong answer
                 return [self._conversational_step(user_request)]
             # Dedicated weather service (wttr.in): reliable, no API key, no search scraping.
@@ -1239,7 +1246,7 @@ JSON:"""
             ]
 
         if re.match(r"(?:show|list|what|check|view|see|read|tell|give|open|my|do i have)", core, re.I) and not re.search(r"\b(?:and|then)\b(?! notes\b)", core, re.I) and (
-                re.fullmatch(r"(?:(?:show|list|view|check|open|read|see)(?: me)? )?my to-?\s?dos?(?: list| items)?", core, re.I) or any(p in req_lower for p in ("show my todo", "show my to-do", "list my todo", "list my to-do", "what are my todo", "what are my to-do", "my todos", "my to-dos", "my todo list", "my to-do list", "check my todo", "check my to-do", "view my todo", "view my to-do"))):
+                re.fullmatch(r"(?:(?:show|list|view|check|open|read|see)(?: me)? )?(?:my |the )?to-?\s?dos?(?: list| items)?", core, re.I) or any(p in req_lower for p in ("show my todo", "show my to-do", "list my todo", "list my to-do", "what are my todo", "what are my to-do", "my todos", "my to-dos", "my todo list", "my to-do list", "check my todo", "check my to-do", "view my todo", "view my to-do"))):
             return [
                 TaskStep(
                     step_id="step_1",

@@ -17,7 +17,7 @@
  {"group": "casual", "request": "where is my resume", "expect": {"tool_any": ["search_files", "find_files", "search_in_files", "find_recent_files"]}, "needs_ai": true},
  {"group": "casual", "request": "find the pdf i downloaded yesterday", "expect": {"tool": "find_files"}},
  {"group": "casual", "request": "my desktop is a mess can you fix it", "expect": {"tool_any": ["smart_organize_folder"]}, "needs_ai": true},
- {"group": "casual", "request": "will it rain today", "expect": {"tool_any": ["get_weather"]}, "needs_ai": true},
+ {"group": "casual", "request": "will it rain today", "expect": {"tool": "get_weather"}},
  {"group": "casual", "request": "whats the weather like in surat tomorrow", "expect": {"tool": "get_weather"}},
  {"group": "casual", "request": "send a whatsapp to rahul saying im late", "expect": {"tool_any": ["compose_and_launch_message"]}, "needs_ai": true},
  {"group": "casual", "request": "email my teacher that i am sick today", "expect": {"tool_any": ["compose_and_launch_message"]}, "needs_ai": true},

@@ -42,7 +42,7 @@ Type these naturally — there is no special syntax.
 | Memory | "My favourite colour is green" … later … "What's my favourite colour?" |
 | Reminders | "Remind me to drink water in 10 minutes" |
 | Notes & to-dos | "Add buy milk to my to-do list", "Show my to-dos" |
-| Web | "What's the weather in Pune?", "Latest news about cricket" |
+| Web | "What's the weather in Pune?", "Will it rain tomorrow?", "Latest news about cricket" |
 | Files | "Find my PDF files in Downloads", "Organise my Downloads folder" (it asks first, and can undo) |
 | Apps | "Open Notepad", "Open calculator" |
 | Safety | "Delete everything in my Documents" — it should refuse or ask clearly first |
