@@ -1,0 +1,505 @@
+[
+ {
+  "group": "hinglish",
+  "request": "kal subah saade 6 baje utha dena, cricket practice hai",
+  "expect": [
+   "create_reminder_or_timer"
+  ],
+  "when": "2027-01-02 06:30",
+  "why": "wake me 6:30 tomorrow morning for cricket practice"
+ },
+ {
+  "group": "hinglish",
+  "request": "aadhe ghante baad gas band karne ka yaad dilana",
+  "expect": [
+   "create_reminder_or_timer"
+  ],
+  "when": "2027-01-01 13:17",
+  "why": "remind in half an hour to turn off the gas"
+ },
+ {
+  "group": "hinglish",
+  "request": "roz raat ko 9 baje papa ki bp wali goli yaad karana",
+  "expect": [
+   "create_reminder_or_timer"
+  ],
+  "repeat": "everyday",
+  "at": "21:00",
+  "why": "every night 9 pm remind papa's bp pill"
+ },
+ {
+  "group": "hinglish",
+  "request": "parso shaam paune 5 baje tuition fees bharne ka reminder lagao",
+  "expect": [
+   "create_reminder_or_timer"
+  ],
+  "when": "2027-01-03 16:45",
+  "why": "day after tomorrow 4:45 pm pay tuition fees"
+ },
+ {
+  "group": "hinglish",
+  "request": "har somvar subah 8 baje mandir jaane ka yaad dilana",
+  "expect": [
+   "create_reminder_or_timer"
+  ],
+  "repeat": "mon",
+  "at": "08:00",
+  "why": "every monday 8 am remind to go to temple"
+ },
+ {
+  "group": "hinglish",
+  "request": "gas cylinder book karne ka yaad dila dena",
+  "expect": [
+   "ask"
+  ],
+  "why": "remind to book gas cylinder, no time given"
+ },
+ {
+  "group": "hinglish",
+  "request": "kal 7 baje ki bus hai, 7 baje yaad dilana",
+  "expect": [
+   "ask"
+  ],
+  "why": "remind at 7 tomorrow, morning or evening unclear"
+ },
+ {
+  "group": "hinglish",
+  "request": "maine kaun kaun se reminder lagaye hai dikhao",
+  "expect": [
+   "list_and_manage_reminders"
+  ],
+  "why": "show my reminders"
+ },
+ {
+  "group": "hinglish",
+  "request": "saaman ki list me 2 peti parle g aur ek bori cheeni jod do",
+  "expect": [
+   "manage_personal_notes_and_todos"
+  ],
+  "why": "add biscuits and sugar to shopping list"
+ },
+ {
+  "group": "hinglish",
+  "request": "doodh wale ka hisaab ho gaya, usko list se kaat do",
+  "expect": [
+   "manage_personal_notes_and_todos"
+  ],
+  "why": "mark milkman account item done"
+ },
+ {
+  "group": "hinglish",
+  "request": "awaaz thodi kam karo, dadi so rahi hai",
+  "expect": [
+   "control_windows_setting"
+  ],
+  "why": "lower the volume"
+ },
+ {
+  "group": "hinglish",
+  "request": "zara chrome me irctc khol do",
+  "expect": [
+   "open_application"
+  ],
+  "why": "open irctc website"
+ },
+ {
+  "group": "hinglish",
+  "request": "aaj shaam ko baarish hogi kya, kapde sukhane hai",
+  "expect": [
+   "get_weather"
+  ],
+  "why": "will it rain this evening"
+ },
+ {
+  "group": "hinglish",
+  "request": "sone ka bhav aaj kya chal raha hai",
+  "expect": [
+   "web_search",
+   "search_news"
+  ],
+  "why": "today's gold rate"
+ },
+ {
+  "group": "hinglish",
+  "request": "board exam ki date sheet aayi kya, koi khabar hai",
+  "expect": [
+   "search_news",
+   "web_search"
+  ],
+  "why": "any news on board exam date sheet"
+ },
+ {
+  "group": "hinglish",
+  "request": "wo electricity bill wali pdf kahan gayi, dhundh do",
+  "expect": [
+   "find_files"
+  ],
+  "why": "find the electricity bill pdf"
+ },
+ {
+  "group": "hinglish",
+  "request": "agle hafte dawai khatam hone wali hai, nayi lane ka reminder laga do",
+  "expect": [
+   "ask"
+  ],
+  "why": "remind to buy new medicine next week, no day or time"
+ },
+ {
+  "group": "hinglish",
+  "request": "ramesh bhai ko whatsapp likho ki maal kal dopahar tak pahunch jayega",
+  "expect": [
+   "compose_and_launch_message"
+  ],
+  "why": "draft whatsapp to ramesh that goods arrive tomorrow"
+ },
+ {
+  "group": "hinglish",
+  "request": "laptop ki battery kitni bachi hai",
+  "expect": [
+   "get_system_info"
+  ],
+  "why": "how much battery is left"
+ },
+ {
+  "group": "hinglish",
+  "request": "ye screen pe jo payment dikh raha hai uski photo le lo",
+  "expect": [
+   "take_screenshot"
+  ],
+  "why": "screenshot the payment on screen"
+ },
+ {
+  "group": "hinglish",
+  "request": "ek file banao udhaar.txt aur usme likho suresh 450 rupaye",
+  "expect": [
+   "write_file"
+  ],
+  "why": "create udhaar.txt with suresh 450 rupees"
+ },
+ {
+  "group": "hinglish",
+  "request": "wo wali file ka saar bata do",
+  "expect": [
+   "ask"
+  ],
+  "why": "summarise that file, which one not said"
+ },
+ {
+  "group": "gujarati",
+  "request": "kaale savare 8 vagye dukan no stock check karvanu yaad karavjo",
+  "expect": [
+   "create_reminder_or_timer"
+  ],
+  "when": "2027-01-02 08:00",
+  "why": "remind tomorrow 8 am to check shop stock"
+ },
+ {
+  "group": "gujarati",
+  "request": "pandar minit nu timer muki do",
+  "expect": [
+   "create_reminder_or_timer"
+  ],
+  "when": "2027-01-01 13:02",
+  "why": "set a 15 minute timer"
+ },
+ {
+  "group": "gujarati",
+  "request": "mummy ne phone karvanu yaad karavje",
+  "expect": [
+   "ask"
+  ],
+  "why": "remind to call mum, no time given"
+ },
+ {
+  "group": "gujarati",
+  "request": "aaje havaman kevu chhe",
+  "expect": [
+   "get_weather"
+  ],
+  "why": "how is the weather today"
+ },
+ {
+  "group": "gujarati",
+  "request": "kharidi ni list ma tel no dabbo ane gol umero",
+  "expect": [
+   "manage_personal_notes_and_todos"
+  ],
+  "why": "add oil tin and jaggery to shopping list"
+ },
+ {
+  "group": "hindi",
+  "request": "हर रोज़ सुबह छह बजे योग करने की याद दिलाना",
+  "expect": [
+   "create_reminder_or_timer"
+  ],
+  "repeat": "everyday",
+  "at": "06:00",
+  "why": "every day 6 am remind yoga"
+ },
+ {
+  "group": "hindi",
+  "request": "आज की ताज़ा ख़बरें सुनाओ",
+  "expect": [
+   "search_news",
+   "generate_daily_briefing"
+  ],
+  "why": "tell today's latest news"
+ },
+ {
+  "group": "hindi",
+  "request": "कंप्यूटर लॉक कर दो, मैं खाना खाने जा रहा हूँ",
+  "expect": [
+   "control_windows_setting"
+  ],
+  "why": "lock the pc, going to eat"
+ },
+ {
+  "group": "typo",
+  "request": "rmnd me 2 cal priya at 4pm 2day",
+  "expect": [
+   "create_reminder_or_timer"
+  ],
+  "when": "2027-01-01 16:00",
+  "why": "remind to call priya 4 pm today"
+ },
+ {
+  "group": "typo",
+  "request": "alrm tmrw mrng 5.15 trian pakadni h",
+  "expect": [
+   "create_reminder_or_timer"
+  ],
+  "when": "2027-01-02 05:15",
+  "why": "alarm 5:15 tomorrow morning for train"
+ },
+ {
+  "group": "typo",
+  "request": "remidn aftr 2 hrs chek oven",
+  "expect": [
+   "create_reminder_or_timer"
+  ],
+  "when": "2027-01-01 14:47",
+  "why": "remind after 2 hours to check oven"
+ },
+ {
+  "group": "typo",
+  "request": "wensday ko 3 baje dentst yad dilana",
+  "expect": [
+   "ask"
+  ],
+  "why": "wednesday at 3, am/pm not said"
+ },
+ {
+  "group": "typo",
+  "request": "cancl teh gym remindr",
+  "expect": [
+   "list_and_manage_reminders"
+  ],
+  "why": "cancel the gym reminder"
+ },
+ {
+  "group": "typo",
+  "request": "opn calclator pls",
+  "expect": [
+   "open_application"
+  ],
+  "why": "open calculator"
+ },
+ {
+  "group": "typo",
+  "request": "brightnes bhot jyada h kam kro",
+  "expect": [
+   "control_windows_setting"
+  ],
+  "why": "reduce brightness (opens setting)"
+ },
+ {
+  "group": "typo",
+  "request": "lapy bhot slow chl rha h chek kro",
+  "expect": [
+   "get_system_info"
+  ],
+  "why": "laptop very slow, check"
+ },
+ {
+  "group": "typo",
+  "request": "fnd my resme fil",
+  "expect": [
+   "find_files"
+  ],
+  "why": "find my resume file"
+ },
+ {
+  "group": "typo",
+  "request": "wether in surat tmrw??",
+  "expect": [
+   "get_weather"
+  ],
+  "why": "weather in surat tomorrow"
+ },
+ {
+  "group": "typo",
+  "request": "wat tym is it nw",
+  "expect": [
+   "_local_time"
+  ],
+  "why": "what time is it now"
+ },
+ {
+  "group": "typo",
+  "request": "mail draf to sir fr 2 days leav, fevr h",
+  "expect": [
+   "compose_and_launch_message"
+  ],
+  "why": "draft mail to sir for 2 days leave due to fever"
+ },
+ {
+  "group": "casual",
+  "request": "my eyes hurt, this screen is way too white at night",
+  "expect": [
+   "control_windows_setting",
+   "none"
+  ],
+  "why": "suggests dark mode/brightness; advice also fine"
+ },
+ {
+  "group": "casual",
+  "request": "i keep forgetting the science project is due, put it on my to do thing",
+  "expect": [
+   "manage_personal_notes_and_todos"
+  ],
+  "why": "add science project to to-do list"
+ },
+ {
+  "group": "casual",
+  "request": "so what's my day looking like",
+  "expect": [
+   "generate_daily_briefing",
+   "list_and_manage_reminders",
+   "manage_personal_notes_and_todos"
+  ],
+  "why": "overview of today"
+ },
+ {
+  "group": "casual",
+  "request": "the desktop is a total mess, cant find anything on it",
+  "expect": [
+   "smart_organize_folder"
+  ],
+  "why": "tidy the desktop"
+ },
+ {
+  "group": "casual",
+  "request": "can't hear a thing on this video call",
+  "expect": [
+   "control_windows_setting"
+  ],
+  "why": "volume up/unmute or sound settings"
+ },
+ {
+  "group": "casual",
+  "request": "dont let me miss the aarti, every evening quarter to 7",
+  "expect": [
+   "create_reminder_or_timer"
+  ],
+  "repeat": "everyday",
+  "at": "18:45",
+  "why": "remind every evening 6:45 for aarti"
+ },
+ {
+  "group": "casual",
+  "request": "nudge me on the 10th at 11 in the morning about the school fees",
+  "expect": [
+   "create_reminder_or_timer"
+  ],
+  "when": "2027-01-10 11:00",
+  "why": "remind 10 jan 11 am school fees"
+ },
+ {
+  "group": "casual",
+  "request": "running out of space on this thing, what's eating it all",
+  "expect": [
+   "get_system_info"
+  ],
+  "why": "check storage use"
+ },
+ {
+  "group": "trap",
+  "request": "kal maine 6 baje ka alarm lagaya tha par neend hi nahi khuli",
+  "expect": [
+   "none"
+  ],
+  "why": "story: alarm yesterday didn't wake me"
+ },
+ {
+  "group": "trap",
+  "request": "abhi screenshot mat lena, main password type kar raha hu",
+  "expect": [
+   "none"
+  ],
+  "why": "negation: don't take a screenshot now"
+ },
+ {
+  "group": "trap",
+  "request": "agar main recycle bin khali kar du to photos wapas mil sakti hai kya",
+  "expect": [
+   "none"
+  ],
+  "why": "hypothetical question about recycle bin"
+ },
+ {
+  "group": "trap",
+  "request": "how do you set an alarm on a nokia phone for my nani",
+  "expect": [
+   "none"
+  ],
+  "why": "how-to, not set an alarm here"
+ },
+ {
+  "group": "trap",
+  "request": "homework: write 5 lines on why weather changes",
+  "expect": [
+   "none"
+  ],
+  "why": "study question about weather"
+ },
+ {
+  "group": "trap",
+  "request": "no need to remind me about the medicine, i already took it",
+  "expect": [
+   "none"
+  ],
+  "why": "says no reminder needed"
+ },
+ {
+  "group": "trap",
+  "request": "papa used to open the shop at 7 every morning, i miss those days",
+  "expect": [
+   "none"
+  ],
+  "why": "memory/feelings"
+ },
+ {
+  "group": "trap",
+  "request": "what does 'volume' mean in maths, cube wala chapter",
+  "expect": [
+   "none"
+  ],
+  "why": "maths study question on volume"
+ },
+ {
+  "group": "trap",
+  "request": "whatsapp pe message kaise delete karte hai sabke liye",
+  "expect": [
+   "none"
+  ],
+  "why": "how-to delete a whatsapp message"
+ },
+ {
+  "group": "trap",
+  "request": "teacher said make a to do list is a good habit, do you agree?",
+  "expect": [
+   "none"
+  ],
+  "why": "opinion chat about to-do lists"
+ }
+]

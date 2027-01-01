@@ -92,6 +92,19 @@ def parse_structured_json_array(text: str) -> Optional[list[dict]]:
     return None
 
 
+# Something that happened, a "don't", or a text to write: about an action, not a request for one.
+_NOT_A_COMMAND = re.compile(
+    r"^(?:(?:so|and|but|well|today|yesterday|finally)\s+)*(?:i|we|he|she|they)(?:\s+|'ve\s+)(?:(?:have|had|finally|just|already|[a-z]+ly)\s+)*"
+    r"(?:(?!need)[a-z]+ed|did|made|got|had|was|were|went|saw|read|wrote|lost|forgot|put|set)\b(?!.*\b(?:please|can you|could you)\b)"
+    r"|^(?:don'?t|do not|never)\b"
+    r"|^(?:write|compose|create|make|give me|tell me)\s+(?:me\s+)?(?:an?\s+|some\s+)?(?:[a-z]+\s+){0,2}(?:essay|poem|story|paragraph|speech|song|joke|letter)\b", re.I)
+
+
+def with_current_time(message: str) -> str:
+    """The chat's instructions are written once, so an app left open overnight would still think it is yesterday."""
+    return f"[Now: {reminder_time.now_local():%A %d %B %Y, %I:%M %p}]\n{message}"
+
+
 class AssistantOrchestrator:
     """
     Central cognitive orchestrator coordinating user intent, task lifecycle,
@@ -499,6 +512,7 @@ class AssistantOrchestrator:
                         )
                     except TypeError:
                         enriched = await self.brain.context.build_enriched_prompt(raw_text)
+                    enriched = with_current_time(enriched)
                     system_prompt = self.brain._get_system_prompt()
                     full_chunks = []
                     # StreamingManager does not persist directly; persistence is governed below by AssistantOrchestrator
@@ -777,6 +791,10 @@ JSON:"""
             # The AI plans both parts; a keyword rule below would do one and silently drop the reminder.
             return [self._conversational_step(user_request)]
 
+        if _NOT_A_COMMAND.match(command):
+            # The rules below look for words anywhere: "I organized my desktop myself" would reorganize it.
+            return [self._conversational_step(user_request)]
+
         # Single app launch
         app_match = re.match(r"open\s+(?:up\s+)?(?:(?:the|my)\s+)?(.+?)(?:\s+and\s+(?:tell|verify)\b.*)?$", command)
         if (app_match and (" and " not in command or "running" in command)
@@ -957,21 +975,6 @@ JSON:"""
                 )
             ]
 
-        # File creation / write
-        if any(w in req_lower for w in ("create a notes file", "create a file", "write a file", "create notes")):
-            m = re.search(r"named\s+([\w\.\-]+)", req_lower)
-            filename = m.group(1) if m else "test_notes.txt"
-            return [
-                TaskStep(
-                    step_id="step_1",
-                    description=f"Create file '{filename}'",
-                    capability="file",
-                    tool_name="write_file",
-                    input_variables={"path": filename, "content": "Daily tasks\n- Review code\n- Run tests"},
-                    dependencies=[]
-                )
-            ]
-
         # Read file
         if req_lower.startswith("read ") and any(w in req_lower for w in (".txt", ".md", ".json", ".py", "notes", "readme")):
             m = re.search(r"read\s+([\w\.\-]+)", req_lower)
@@ -1038,7 +1041,8 @@ JSON:"""
             ]
 
         # Weather
-        if "weather" in req_lower and not re.match(r"^\s*(?:explain|why|what causes|tell me about how|describe)\b", req_lower):
+        if "weather" in req_lower and not re.search(
+                r"\b(?:explain|why|causes?|affects?|about how|describe|homework|essay|lines|paragraph)\b", req_lower):
             city_match = re.search(r"weather\s+(?:in|for|at|of)\s+([a-zA-Z\s]+?)(?:\?|$|\.|\s+today|\s+tomorrow)", user_request, re.IGNORECASE)
             city = city_match.group(1).strip() if city_match else None
             # Dedicated weather service (wttr.in): reliable, no API key, no search scraping.
@@ -1667,7 +1671,7 @@ JSON:"""
         """Answer a conversational request through the brain's chat session."""
         session_id = getattr(task, "session_id", None)
         user_id = getattr(task, "user_id", None)
-        enriched = self._enrich_prompt_sync(user_request, session_id, user_id)
+        enriched = with_current_time(self._enrich_prompt_sync(user_request, session_id, user_id))
         reasoning = self.brain.reasoning
         try:
             try:
@@ -1695,7 +1699,7 @@ JSON:"""
             session_id = getattr(task, "session_id", None)
             user_id = getattr(task, "user_id", None)
             if self.brain and hasattr(self.brain, "context") and hasattr(self.brain, "reasoning"):
-                enriched = self._enrich_prompt_sync(user_request, session_id, user_id)
+                enriched = with_current_time(self._enrich_prompt_sync(user_request, session_id, user_id))
                 raw_res = self.brain.reasoning.send_message(
                     enriched, raw_message=user_request, session_id=session_id, user_id=user_id
                 )

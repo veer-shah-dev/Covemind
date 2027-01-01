@@ -63,9 +63,9 @@ class PromptComposer:
         layers.append(SAFETY_PROMPT)
         
         # Inject current system time and location context
-        from datetime import datetime
-        now = datetime.now()
-        time_context = f"[SYSTEM CONTEXT]\nCurrent Date/Time: {now.strftime('%A, %B %d, %Y - %I:%M %p')}\n"
+        from core.reminder_time import now_local
+        now = now_local()
+        time_context = f"[SYSTEM CONTEXT]\nDate/Time when this was written (a [Now: ...] line in a message is newer): {now.strftime('%A, %B %d, %Y - %I:%M %p')}\n"
         layers.append(time_context)
 
         # Conditional layers

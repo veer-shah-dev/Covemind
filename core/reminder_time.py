@@ -9,6 +9,7 @@ tool itself (times passed on by the AI).
 from __future__ import annotations
 
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from difflib import get_close_matches
@@ -170,6 +171,9 @@ _SPELLINGS = [(re.compile(p, re.I), new) for p, new in (
     (r"(?<=\d)\s+(?=(?:st|nd|rd|th)\b)", ""),                                # "20 th"
     (r"(?<!\ba\s)\bcouple\s+of\b", "a couple of"),
     (r"\band\s+half\b", "and a half"),
+    # "at 4, no wait, make it 5 pm": only the corrected time counts
+    (r"\b(at|for|in)\s+\d[\d:.]*\s*(?:[ap]\.?m\.?|min(?:ute)?s?|hours?)?[\s,.]*\b(?:no\s*,?\s*(?:wait|sorry)|wait|sorry|i\s+mean|actually)\b[\s,]*(?:no\b[\s,]*)?(?:i\s+mean\s+)?(?:make\s+it\s+)?(?:(at|in)\s+)?(?=\d)",
+     lambda m: f"{m.group(2) or m.group(1)} "),
     (r"\b(\d{1,2}):([0-5]\d)\s*(?:hours|hrs)\b(?<!\bat)", r"\1 hours \2 minutes"),  # "in 1:30 hours"
     (rf"\b(hours?|hrs?)\s+(?:and\s+)?(\d{{1,2}}|{_MIN_WORDS})(?=\s*(?:$|[,.!?]|to\b))", r"\1 \2 minutes"),  # "1 hour and 15"
     (rf"\b({_NUM}\s*(?:days?|weeks?))\s+from\s+today\b", r"in \1"),
@@ -683,6 +687,33 @@ def next_repeat(repeat: dict, last: datetime, now: datetime) -> datetime:
         missed = max(0, int((now - last).total_seconds()) // step)
         return last + timedelta(seconds=step * (missed + 1))
     return next_on_days(repeat["days"], last.hour, last.minute, max(now, last))
+
+
+# What the user wrote in this and the last few messages while the AI is answering; None for the built-in rules.
+user_words: ContextVar[Optional[str]] = ContextVar("user_words", default=None)
+_SAYS_A_TIME = re.compile(
+    r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|half|quarter|noon|midnight"
+    r"|sec(?:ond)?s?|min(?:ute)?s?|minat|minit|h(?:ou)?rs?|ba?je?|bajkar|ba[dj]kar|g[ha]+nt[aeo]n?|vag[ey]+|vagya|kalaa?k)\b"
+    r"|बजे|घंट|घण्ट|मिनट|मिनिट|વાગ|કલાક|મિનિટ", re.I)
+
+
+_SAYS_HALF_OF_DAY = re.compile(  # "subah", "shaam", "savare", "sanje" ... in the spellings people use
+    r"\d\s*[ap]\.?\s?m\b|\b(?:[ap]\.?m|mo?r?n(?:in)?g?|morning|subh?a?h?e?|s[ua]bah|s[au]v[ae]+r\w*|saw[ae]r\w*|ev\w*ng|evening|eve|sh?a+m|sa+nj\w*"
+    r"|(?:to|mid)?ni(?:gh)?te?|tonight|midnight|night|ra+ti?e?|after\s?noon|noon|do?p[ae]h\w*|dupahar|bapor\w*)\b"
+    r"|\b(?:1[3-9]|2[0-3])(?:[:.]?[0-5]\d)?\b|सुबह|सवेरे|शाम|रात|दोपहर|સવાર|સાંજ|રાત|બપોર", re.I)
+
+
+def question_if_ai_guessed(schedule: Schedule, waiting: bool) -> Optional[str]:
+    """The question to ask when the AI filled in a time, or a morning/evening, that the user never said."""
+    said = user_words.get()
+    if said is None or schedule.question:
+        return None
+    if not _SAYS_A_TIME.search(said):
+        return ASK_WHEN
+    # As for the built-in rules: today "at 6" is the next 6 o'clock, on another day it is unclear.
+    if waiting or not schedule.when or (schedule.when.date() == now_local().date() and not schedule.repeat) or "seconds" in (schedule.repeat or {}):
+        return None
+    return None if _SAYS_HALF_OF_DAY.search(said) else _ask_am_pm(schedule.when.hour % 12 or 12, schedule.when.minute)
 
 
 def read_when(text: str) -> Schedule:

@@ -188,7 +188,7 @@ def test_plain_chat_uses_chat_session_with_memory_and_identity():
     assert reply == "Persona reply"
     assert reasoning.calls, "plain chat must go through the chat session (send_message)"
     call = reasoning.calls[-1]
-    assert call["message"].startswith("[memory for owner]")
+    assert "]\n[memory for owner]" in call["message"]  # after the "[Now: ...]" line
     assert call["raw"] == "tell me something nice about rainy days"
     assert (call["session"], call["user"]) == ("local", "owner")
 

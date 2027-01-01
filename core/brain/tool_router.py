@@ -4,6 +4,7 @@ Structured tool calling hub with schemas, permission checks,
 execution validation, and dynamic tool discovery.
 """
 
+import difflib
 import time
 from dataclasses import dataclass, field
 from typing import Optional, Callable, Any
@@ -116,6 +117,12 @@ def jarvis_tool(
         return func
 
     return decorator
+
+
+def no_such_tool(name: str, known: list[str]) -> str:
+    """AI models sometimes shorten a tool's name; naming the closest one lets them correct themselves."""
+    close = difflib.get_close_matches(name, known, n=1)
+    return f"Tool '{name}' not found in registry." + (f" Nothing was done. Did you mean '{close[0]}'? Call that one." if close else "")
 
 
 class ToolRouter:
@@ -451,7 +458,7 @@ class ToolRouter:
                 success=False,
                 status="FAILED",
                 output=None,
-                error=f"Tool '{name}' not found in registry."
+                error=no_such_tool(name, list(self._registry))
             )
 
         # 1. Validate arguments using Pydantic

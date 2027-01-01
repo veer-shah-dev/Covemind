@@ -265,7 +265,10 @@ def default_openai_model() -> str:
 
 # ─── Model selection (self-healing when providers retire models) ─────────────
 
-DEFAULT_GEMINI_MODEL = "gemini-flash-latest"      # Google-maintained alias for the current Flash
+# Google-maintained aliases. The light model is the default: it answers in about a second and has the larger free
+# allowance, while the full one is often overloaded for free keys. Each backs up the other.
+DEFAULT_GEMINI_MODEL = "gemini-flash-lite-latest"
+FULL_GEMINI_MODEL = "gemini-flash-latest"
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 
 _NON_CHAT_MARKERS = ("image", "tts", "transcribe", "embedding", "embed", "guard", "whisper",

@@ -426,18 +426,19 @@ def _trigger_reminder_action(reminder_id: str, title: str, message: str) -> None
 
 def create_reminder_or_timer(title: str, trigger_in_seconds: int = 0, message: str = "", when: str = "") -> Dict[str, Any]:
     """
-    Sets a reminder, alarm or timer, once or repeating. For clock times, days and repeats pass the user's own time words in English as `when` ("tomorrow at 7 am", "every day at 9 pm"); never guess a missing time or AM/PM. Use trigger_in_seconds only for waits like "in 10 minutes".
+    Sets a reminder, alarm or timer, once or repeating. Put the user's time in English words in `when`: "in 10 minutes", "tomorrow at 7:30 am", "day after tomorrow at 9 pm", "every monday at 8 am". Don't calculate; leave trigger_in_seconds at 0. Never guess a missing time or AM/PM.
     If the time is unclear nothing is set and `error` holds the question to ask the user.
     """
-    # First docstring line on purpose: some AI providers are only shown that line.
     if when.strip():
         schedule = reminder_time.read_when(when)
     elif 0 < trigger_in_seconds < 10 * 366 * 86400:
         schedule = reminder_time.Schedule(datetime.now() + timedelta(seconds=trigger_in_seconds))
     else:
         schedule = reminder_time.Schedule(question=reminder_time.ASK_WHEN)
-    if schedule.question:
-        return {"success": False, "error": schedule.question}
+    waiting = not when.strip() or bool(re.match(r"\s*in\b", when, re.I))
+    question = schedule.question or reminder_time.question_if_ai_guessed(schedule, waiting)
+    if question:
+        return {"success": False, "error": question}
 
     reminder_id = f"rem_{uuid.uuid4().hex[:8]}"
     trigger_epoch = schedule.when.timestamp()
@@ -595,11 +596,17 @@ def restore_pending_reminders_on_startup() -> Dict[str, int]:
 
 # ─── Tool 5: control_windows_setting ──────────────────────────────────────────
 
+SETTINGS_PAGES = {
+    "brightness": "display", "display": "display", "screen": "display", "nightlight": "nightlight",
+    "darkmode": "colors", "lightmode": "colors", "colors": "colors", "wifi": "network-wifi", "internet": "network-status",
+    "network": "network-status", "bluetooth": "bluetooth", "sound": "sound", "volume": "sound", "battery": "powersleep",
+    "power": "powersleep", "storage": "storagesense", "updates": "windowsupdate", "update": "windowsupdate",
+}
+
+
 def control_windows_setting(setting: str, value: Optional[str] = None) -> Dict[str, Any]:
     """
-    Controls standard everyday Windows features and settings:
-    volume_up, volume_down, mute_toggle, open_task_manager, open_settings,
-    empty_recycle_bin (HIGH_RISK), lock_workstation (MODERATE_RISK), clipboard_get, clipboard_set.
+    Controls this PC. `setting` is one of: volume_up, volume_down, mute_toggle, lock_workstation, open_task_manager, empty_recycle_bin, clipboard_get, clipboard_set, open_settings. For screen brightness, dark mode, wifi, bluetooth, sound or battery use open_settings with `value` "brightness", "dark mode", "night light", "wifi", "bluetooth", "sound", "battery", "storage" or "updates": it opens that page and the user changes it there.
     """
     st = setting.strip().lower()
 
@@ -644,8 +651,11 @@ def control_windows_setting(setting: str, value: Optional[str] = None) -> Dict[s
 
     elif st in ("open_settings", "settings"):
         try:
-            subprocess.Popen(["cmd", "/c", "start", "ms-settings:"])
-            return {"success": True, "setting": "open_settings", "action": "Opened Windows Settings app."}
+            page = SETTINGS_PAGES.get(re.sub(r"[\s_-]", "", (value or "").lower()), "")
+            # Only the fixed page names above ever reach the command line.
+            subprocess.Popen(["cmd", "/c", "start", f"ms-settings:{page}"])
+            action = f"Opened the {value.strip().lower()} page in Windows Settings; change it there." if page else "Opened Windows Settings app."
+            return {"success": True, "setting": "open_settings", "action": action}
         except Exception as e:
             return {"success": False, "error": f"Failed to open Windows Settings: {e}"}
 
@@ -1231,9 +1241,9 @@ def compose_and_launch_message(
     open_client: bool = False
 ) -> Dict[str, Any]:
     """
-    Everyday Email & Message Composer Tool (Phase 7.0).
-    Formats a clean email or message draft, copies the formatted body to the system clipboard,
-    and optionally opens Gmail or the default mailto client with pre-populated fields.
+    Prepares an email or WhatsApp message. It never sends: the draft is copied and, with open_client=True, opened for
+    the user to check and send. Write the full text in `body`, in the user's own words and language. `channel` is
+    "whatsapp", "gmail", "mailto" (default email app) or "clipboard". `recipient` is the name, email or phone number given; a name is enough.
     """
     import urllib.parse
     import webbrowser
@@ -1354,9 +1364,19 @@ def compose_and_launch_message(
             except Exception as e:
                 log.warning(f"Could not open mailto URL: {e}")
 
+        elif chan == "whatsapp":
+            # A name can't be looked up: WhatsApp then asks the user to choose the chat.
+            digits = re.sub(r"\D", "", clean_recipient)
+            url_opened = f"https://wa.me/{digits if len(digits) >= 11 else ''}?text={body_enc}"
+            try:
+                webbrowser.open(url_opened)
+                client_launched = True
+            except Exception as e:
+                log.warning(f"Could not open WhatsApp: {e}")
+
     status_msg = f"Message drafted and copied to clipboard ({len(formatted_body)} chars)."
     if client_launched:
-        status_msg += f" Opened {chan} client."
+        status_msg += f" Opened {chan} client. Not sent yet: the user checks it and presses send."
 
     return {
         "success": True,

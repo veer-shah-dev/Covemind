@@ -213,9 +213,20 @@ def fetch_webpage(url: str, max_chars: int = 8_000) -> str:
         return f"Error fetching webpage: {str(e)}"
 
 
+def _forecast_text(data: dict, location: str) -> str:
+    """wttr.in's JSON as a few plain lines: now, and rain chance and temperatures for three days."""
+    now = data["current_condition"][0]
+    place = location or data["nearest_area"][0]["areaName"][0]["value"]
+    lines = [f"The current weather in {place}: {now['weatherDesc'][0]['value'].strip()}, {now['temp_C']}°C, feels like {now['FeelsLikeC']}°C"]
+    for day, name in zip(data["weather"], ("Today", "Tomorrow", "Day after tomorrow")):
+        rain = max(int(h["chanceofrain"]) for h in day["hourly"])
+        lines.append(f"{name}: {day['mintempC']} to {day['maxtempC']}°C, chance of rain {rain}%")
+    return "\n".join(lines)
+
+
 def get_weather(location: str = "") -> str:
     """
-    Get the current weather for a location.
+    Get the weather now and the forecast for today, tomorrow and the day after (temperature, chance of rain).
     Uses the free wttr.in service — no API key required.
 
     Args:
@@ -227,6 +238,13 @@ def get_weather(location: str = "") -> str:
     log.info(f"Fetching weather for: {location if location else 'current location'}")
     try:
         session = _get_session()
+        try:
+            forecast = session.get(f"https://wttr.in/{quote_plus(location)}?format=j1", timeout=10)
+            forecast.raise_for_status()
+            return _forecast_text(forecast.json(), location)
+        except Exception as e:
+            log.info(f"No forecast ({e}); asking for the current weather only.")
+
         # Use a custom format for voice-friendly text: Location: Condition, Temp, Feels like
         # %l = location, %C = condition, %t = temp, %f = feels like
         fmt = "%l:+%C,+%t,+feels+like+%f"

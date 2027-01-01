@@ -30,7 +30,7 @@ _PHRASES = json.loads((ROOT / "tests" / "eval" / "natural_phrases.json").read_te
 
 
 @pytest.mark.parametrize("case", [
-    pytest.param(c, id=c["request"], marks=[pytest.mark.xfail(strict=True, reason="needs the AI (step 2)")] if c.get("needs_ai") else [])
+    pytest.param(c, id=c["request"], marks=[pytest.mark.xfail(strict=True, reason="needs the AI: see scripts/run_ai_eval.py")] if c.get("needs_ai") else [])
     for c in _PHRASES])
 def test_everyday_phrases(case):
     ev = _load_eval()
