@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Settings, X, CheckCircle2, AlertCircle, Download, Trash2, MessageSquare } from 'lucide-react'
 import { api, apiBase } from '../api'
+import useAutostart from '../useAutostart'
 import ProviderSetup, { PROVIDERS } from './ProviderSetup'
 
 // Where beta testers report problems and ideas (GitHub's "new issue" chooser).
@@ -68,6 +69,7 @@ export default function SettingsPanel({ isOpen, token, onClose }) {
   const [error, setError] = useState('')
   const [providerId, setProviderId] = useState('gemini')
   const [exporting, setExporting] = useState(false)
+  const [autostart, setAutostart] = useAutostart(isOpen)
 
   const load = async () => {
     try {
@@ -193,6 +195,18 @@ export default function SettingsPanel({ isOpen, token, onClose }) {
             ))
           )}
         </Section>
+
+        {autostart !== null && (
+          <Section title="Reminders">
+            <label className="flex items-center justify-between text-xs text-gray-300 cursor-pointer">
+              Start Covemind with Windows (in the tray)
+              <input type="checkbox" checked={autostart} onChange={(e) => setAutostart(e.target.checked)} />
+            </label>
+            <p className="text-[11px] text-gray-500">
+              Reminders can only ring while Covemind is running. If this is off, missed reminders show the next time you open it.
+            </p>
+          </Section>
+        )}
 
         <Section title="Voice">
           <label className="flex items-center justify-between text-xs text-gray-300">

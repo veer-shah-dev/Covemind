@@ -204,9 +204,9 @@ def test_18_list_files_current_dir(orchestrator):
 
 def test_19_create_notes_file(orchestrator):
     """19. 'Create a notes file named test_notes.txt with my daily tasks.'"""
-    plan = orchestrator._create_plan("Create a notes file named test_notes.txt with my daily tasks.", "task")
-    tools = [s.tool_name for s in plan if s.tool_name]
-    assert "write_file" in tools
+    # The AI writes the real contents (after asking). A keyword rule used to save made-up tasks instead.
+    plan = orchestrator._create_plan("Create a notes file named test_notes.txt with my daily tasks.", "chat")
+    assert [s.tool_name for s in plan] == [None]
 
 
 def test_20_read_notes_file(orchestrator):

@@ -22,13 +22,14 @@ import zipfile
 import threading
 import subprocess
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional, Any, Dict, List
 from pydantic import BaseModel, Field
 
 from core.logger import log, error_log, audit_log
 from core.security import mask_sensitive_data
+from core import reminder_time
 
 # ─── Pydantic Parameter Schemas ───────────────────────────────────────────────
 
@@ -41,8 +42,9 @@ class UndoFolderOrganizationArgs(BaseModel):
 
 class CreateReminderOrTimerArgs(BaseModel):
     title: str = Field(..., description="Short title or label for the reminder / timer")
-    trigger_in_seconds: int = Field(..., description="Number of seconds from now when the reminder should trigger (e.g. 600 for 10 minutes)")
+    trigger_in_seconds: int = Field(default=0, description="Seconds from now, only for waits like 'in 10 minutes' (600). Use 'when' for clock times, days and repeats")
     message: str = Field(default="", description="Detailed reminder notification message")
+    when: str = Field(default="", description="The user's own time words in English, e.g. 'tomorrow at 7 am' or 'every day at 9 pm'. Do not guess a missing AM or PM")
 
 class ListAndManageRemindersArgs(BaseModel):
     action: str = Field(default="list", description="Action to perform: 'list', 'cancel', or 'clear'")
@@ -312,97 +314,187 @@ def undo_folder_organization(directory_path: str) -> Dict[str, Any]:
 
 # ─── Tool 3: create_reminder_or_timer ────────────────────────────────────────
 
+def _retry_locked(action):
+    """Windows: antivirus, sync or a reader may hold the file for a moment."""
+    for attempts_left in range(9, -1, -1):
+        try:
+            return action()
+        except PermissionError:
+            if not attempts_left:
+                raise
+            time.sleep(0.05)
+
+
 def _load_reminders() -> List[Dict[str, Any]]:
-    REMINDERS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    if not REMINDERS_FILE.exists():
-        return []
+    """Raises OSError when the file can't be read: an empty list would be saved over the real one."""
+    from core.memory import _safe_load_json  # here, not on top: core.memory is slow to load
     try:
-        with open(REMINDERS_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
+        return json.loads(_retry_locked(lambda: REMINDERS_FILE.read_text(encoding="utf-8")))
+    except FileNotFoundError:
         return []
+    except ValueError:
+        return _safe_load_json(REMINDERS_FILE, [])  # really damaged: keeps a copy and starts fresh
 
 
 def _save_reminders(reminders: List[Dict[str, Any]]) -> None:
-    REMINDERS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    with open(REMINDERS_FILE, "w", encoding="utf-8") as f:
-        json.dump(reminders, f, indent=2)
+    from core.memory import _atomic_write_json
+    _retry_locked(lambda: _atomic_write_json(REMINDERS_FILE, reminders))
 
 
-def _trigger_reminder_action(reminder_id: str, title: str, message: str) -> None:
-    """Fires native toast notification, WebSocket broadcast, and marks reminder triggered."""
+# A long threading.Timer pauses while the laptop sleeps and would ring late, so waits are short
+# and the real clock is checked each time.
+_MAX_WAIT_SECONDS = 30.0
+_LATE_AFTER_SECONDS = 300
+
+
+def _schedule(reminder_id: str, title: str, message: str, due_epoch: float) -> None:
+    """(Re)start the wait for one reminder. The caller holds _reminders_lock."""
+    def _tick():
+        with _reminders_lock:
+            if reminder_id not in _active_timer_threads:
+                return  # cancelled while waiting
+            if time.time() < due_epoch:
+                _schedule(reminder_id, title, message, due_epoch)
+                return
+        _trigger_reminder_action(reminder_id, title, message)
+
+    timer = threading.Timer(min(max(due_epoch - time.time(), 0.0), _MAX_WAIT_SECONDS), _tick)
+    timer.daemon = True
+    _active_timer_threads[reminder_id] = timer
+    timer.start()
+
+
+def _set_due(record: Dict[str, Any], due_epoch: float) -> None:
+    record["trigger_epoch"] = due_epoch
+    record["trigger_at"] = datetime.fromtimestamp(due_epoch, timezone.utc).isoformat()
+
+
+def _with_when_text(record: Dict[str, Any]) -> Dict[str, Any]:
+    """The record plus its time in words ("today" changes meaning at midnight, so it is never stored)."""
+    try:
+        due = datetime.fromtimestamp(float(record["trigger_epoch"]))
+        return {**record, "when_text": reminder_time.describe(due, record.get("repeat"), first="next")}
+    except (KeyError, TypeError, ValueError, OSError, OverflowError):
+        return record
+
+
+_rang_unsaved: set[str] = set()  # rang, but the file doesn't know yet: a restore must not ring them again
+
+
+def _finish_later(reminder_id: str) -> None:
+    """It rang while its file was locked: try again to mark it done or plan its next repeat, without ringing twice."""
+    _rang_unsaved.add(reminder_id)
+    timer = threading.Timer(_MAX_WAIT_SECONDS, _trigger_reminder_action, (reminder_id, "", ""), {"already_rang": True})
+    timer.daemon = True
+    timer.start()
+
+
+def _trigger_reminder_action(reminder_id: str, title: str, message: str, already_rang: bool = False) -> None:
+    """Shows the notification, tells the app window, and marks the reminder done (or plans its next repeat)."""
+    now = due = datetime.now()
+    try:
+        with _reminders_lock:
+            if not already_rang:
+                _active_timer_threads.pop(reminder_id, None)
+            reminders = _load_reminders()
+            record = next((r for r in reminders if r.get("reminder_id") == reminder_id), None)
+            if record is None or record.get("status") != "pending":
+                return  # cancelled at the last moment
+            due = datetime.fromtimestamp(float(record.get("trigger_epoch") or now.timestamp()))
+            record["triggered_at_actual"] = datetime.now(timezone.utc).isoformat()
+            if record.get("repeat"):
+                # "at" keeps 9 PM at 9 PM when the PC's time zone or the clocks change
+                hour, minute = record.get("at") or (due.hour, due.minute)
+                last = due.replace(hour=hour, minute=minute) if record["repeat"].get("days") else due
+                next_due = reminder_time.next_repeat(record["repeat"], last, max(now, due)).timestamp()
+                _set_due(record, next_due)
+            else:
+                record["status"] = "triggered"
+            _save_reminders(reminders)
+            _rang_unsaved.discard(reminder_id)
+            if record.get("repeat"):
+                _schedule(reminder_id, record.get("title", title), record.get("message") or record.get("title", title), next_due)
+    except OSError as e:  # file locked or disk full: ringing matters more than the bookkeeping
+        error_log.error(f"Reminder {reminder_id} rings, but its file could not be updated: {e}")
+        _finish_later(reminder_id)
+    if already_rang:
+        return
+
     log.info(f"Reminder triggered: [{reminder_id}] {title} - {message}")
-    with _reminders_lock:
-        reminders = _load_reminders()
-        for r in reminders:
-            if r.get("reminder_id") == reminder_id:
-                r["status"] = "triggered"
-                r["triggered_at_actual"] = datetime.now(timezone.utc).isoformat()
-                break
-        _save_reminders(reminders)
-        _active_timer_threads.pop(reminder_id, None)
+    if (now - due).total_seconds() > _LATE_AFTER_SECONDS:
+        message = f"{message} (was due {reminder_time.describe(due)})"
 
     # 1. Desktop notification (Windows toast; message-box fallback) via the OS adapter
     from core.os_adapter import show_notification
     show_notification(title, message, app_id="Covemind", fallback_dialog=True)
 
-    # 2. WebSocket event broadcast
+    # 2. Tell the app window (this runs in a timer thread, hence the thread-safe broadcast)
     try:
         from api.ws_manager import ws_manager
-        import asyncio
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            asyncio.create_task(ws_manager.broadcast_event("reminder_triggered", {
-                "reminder_id": reminder_id,
-                "title": title,
-                "message": message,
-            }))
-    except Exception:
-        pass
+        ws_manager.safe_broadcast({
+            "type": "reminder_triggered",
+            "reminder_id": reminder_id,
+            "title": title,
+            "message": message,
+        })
+    except Exception as e:
+        log.warning(f"Could not show the reminder in the app window: {e}")
 
 
-def create_reminder_or_timer(title: str, trigger_in_seconds: int, message: str = "") -> Dict[str, Any]:
+def create_reminder_or_timer(title: str, trigger_in_seconds: int = 0, message: str = "", when: str = "") -> Dict[str, Any]:
     """
-    Schedules a local reminder or countdown timer.
-    Persists to data/tasks/reminders.json and triggers a Windows notification and UI event when due.
+    Sets a reminder, alarm or timer, once or repeating. Put the user's time in English words in `when`: "in 10 minutes", "tomorrow at 7:30 am", "day after tomorrow at 9 pm", "every monday at 8 am". Don't calculate; leave trigger_in_seconds at 0. Never guess a missing time or AM/PM.
+    If the time is unclear nothing is set and `error` holds the question to ask the user.
     """
+    if when.strip():
+        schedule = reminder_time.read_when(when)
+    elif 0 < trigger_in_seconds < 10 * 366 * 86400:
+        schedule = reminder_time.Schedule(datetime.now() + timedelta(seconds=trigger_in_seconds))
+    else:
+        schedule = reminder_time.Schedule(question=reminder_time.ASK_WHEN)
+    question = schedule.question or reminder_time.question_if_ai_guessed(schedule, when)
+    if question:
+        return {"success": False, "error": question, "next_step": "Ask the user this now. Don't try another time yourself."}
+
+    reminder_time.count_reminder_set()
     reminder_id = f"rem_{uuid.uuid4().hex[:8]}"
-    now_epoch = time.time()
-    trigger_epoch = now_epoch + max(1, trigger_in_seconds)
-    trigger_iso = datetime.fromtimestamp(trigger_epoch, timezone.utc).isoformat()
+    trigger_epoch = schedule.when.timestamp()
+    seconds_left = round(trigger_epoch - time.time())
     msg_body = message.strip() or title.strip()
 
     record = {
         "reminder_id": reminder_id,
         "title": title.strip(),
         "message": msg_body,
-        "duration_seconds": trigger_in_seconds,
+        "duration_seconds": seconds_left,
         "created_at": datetime.now(timezone.utc).isoformat(),
-        "trigger_epoch": trigger_epoch,
-        "trigger_at": trigger_iso,
+        "repeat": schedule.repeat,
+        "at": [schedule.when.hour, schedule.when.minute],
         "status": "pending",
     }
+    _set_due(record, trigger_epoch)
 
-    with _reminders_lock:
-        reminders = _load_reminders()
-        reminders.append(record)
-        _save_reminders(reminders)
-
-        # Schedule timer
-        t = threading.Timer(trigger_in_seconds, _trigger_reminder_action, args=[reminder_id, title.strip(), msg_body])
-        t.daemon = True
-        t.start()
-        _active_timer_threads[reminder_id] = t
+    try:
+        with _reminders_lock:
+            reminders = _load_reminders()
+            reminders.append(record)
+            _save_reminders(reminders)
+            _schedule(reminder_id, title.strip(), msg_body, trigger_epoch)
+    except OSError as e:
+        error_log.error(f"Could not save reminder: {e}")
+        return {"success": False, "error": "I couldn't save the reminder because its file is in use or the disk is full. Please try again."}
 
     return {
         "success": True,
         "reminder_id": reminder_id,
         "title": title.strip(),
         "message": msg_body,
-        "trigger_in_seconds": trigger_in_seconds,
-        "trigger_at": trigger_iso,
-        # The user's own clock time (the AI should quote this, not the UTC timestamp)
-        "trigger_time_local": datetime.fromtimestamp(trigger_epoch).strftime("%I:%M %p").lstrip("0"),
+        "trigger_in_seconds": seconds_left,
+        "trigger_at": record["trigger_at"],
+        "repeat": schedule.repeat,
+        # The user's own clock time (the AI should quote these, not the UTC timestamp)
+        "trigger_time_local": schedule.when.strftime("%I:%M %p").lstrip("0"),
+        "when_text": reminder_time.describe(schedule.when, schedule.repeat),
         "status": "pending",
     }
 
@@ -418,7 +510,8 @@ def list_and_manage_reminders(action: str = "list", reminder_id: Optional[str] =
         reminders = _load_reminders()
 
         if act == "list":
-            active = [r for r in reminders if r.get("status") == "pending"]
+            active = [_with_when_text(r) for r in reminders if r.get("status") == "pending"]
+            lines = [f"- {r.get('title')}: {r.get('when_text', 'soon')}" for r in active]
             recent = [r for r in reminders if r.get("status") != "pending"][-10:]
             return {
                 "success": True,
@@ -426,6 +519,7 @@ def list_and_manage_reminders(action: str = "list", reminder_id: Optional[str] =
                 "active_count": len(active),
                 "pending_count": len(active),
                 "active_reminders": active,
+                "message": "\n".join(["Your reminders:", *lines]) if lines else "You have no reminders set.",
                 "recent_history": recent,
             }
 
@@ -440,12 +534,11 @@ def list_and_manage_reminders(action: str = "list", reminder_id: Optional[str] =
                     found = True
                     break
 
-            if reminder_id in _active_timer_threads:
-                timer = _active_timer_threads.pop(reminder_id)
-                timer.cancel()
-
             if found:
-                _save_reminders(reminders)
+                _save_reminders(reminders)  # first: if it fails, the reminder still rings as its file says
+                timer = _active_timer_threads.pop(reminder_id, None)
+                if timer:
+                    timer.cancel()
                 return {"success": True, "action": "cancel", "reminder_id": reminder_id, "message": "Reminder cancelled successfully."}
             else:
                 return {"success": False, "error": f"Reminder ID '{reminder_id}' not found."}
@@ -454,7 +547,9 @@ def list_and_manage_reminders(action: str = "list", reminder_id: Optional[str] =
             cleaned = [r for r in reminders if r.get("status") == "pending"]
             cleared_count = len(reminders) - len(cleaned)
             _save_reminders(cleaned)
-            return {"success": True, "action": "clear", "cleared_count": cleared_count}
+            still_set = f" {len(cleaned)} still set; to remove those, cancel each one by its id." if cleaned else ""
+            return {"success": True, "action": "clear", "cleared_count": cleared_count,
+                    "message": f"Removed {cleared_count} finished reminders from the list.{still_set}"}
 
         else:
             return {"success": False, "error": f"Unknown action '{action}'. Valid actions are 'list', 'cancel', 'clear'."}
@@ -464,7 +559,8 @@ def restore_pending_reminders_on_startup() -> Dict[str, int]:
     """
     Scans reminders.json on system boot/startup and recovers pending reminders:
     - Overdue or immediate (remaining <= 1s): triggered in a background thread after a 2-second grace delay.
-    - Future timers (remaining > 1s): re-scheduled as daemon threading.Timer and registered in _active_timer_threads.
+    - Future timers (remaining > 1s): waiting again, registered in _active_timer_threads.
+    Repeating reminders that were missed ring once, then continue from their next time.
     Returns:
         dict: {"restored_count": count, "triggered_overdue_count": overdue_count}
     """
@@ -480,7 +576,7 @@ def restore_pending_reminders_on_startup() -> Dict[str, int]:
                 continue
 
             reminder_id = r.get("reminder_id")
-            if not reminder_id:
+            if not reminder_id or reminder_id in _active_timer_threads or reminder_id in _rang_unsaved:
                 continue
 
             title = r.get("title", "Reminder")
@@ -502,12 +598,8 @@ def restore_pending_reminders_on_startup() -> Dict[str, int]:
                 delayed_threads.append(th)
                 triggered_overdue_count += 1
             else:
-                if reminder_id not in _active_timer_threads:
-                    timer = threading.Timer(remaining, _trigger_reminder_action, args=[reminder_id, title, message])
-                    timer.daemon = True
-                    timer.start()
-                    _active_timer_threads[reminder_id] = timer
-                    restored_count += 1
+                _schedule(reminder_id, title, message, trigger_epoch)
+                restored_count += 1
 
     for th in delayed_threads:
         th.start()
@@ -519,13 +611,30 @@ def restore_pending_reminders_on_startup() -> Dict[str, int]:
     }
 
 
+def restore_pending_reminders_until_done() -> None:
+    """At start-up the file can be held by a virus scan or sync: without another try no reminder would ring."""
+    try:
+        restore_pending_reminders_on_startup()
+    except OSError as e:
+        error_log.error(f"Reminders could not be read yet, trying again in {_MAX_WAIT_SECONDS:.0f} s: {e}")
+        timer = threading.Timer(_MAX_WAIT_SECONDS, restore_pending_reminders_until_done)
+        timer.daemon = True
+        timer.start()
+
+
 # ─── Tool 5: control_windows_setting ──────────────────────────────────────────
+
+SETTINGS_PAGES = {
+    "brightness": "display", "display": "display", "screen": "display", "nightlight": "nightlight",
+    "darkmode": "colors", "lightmode": "colors", "colors": "colors", "wifi": "network-wifi", "internet": "network-status",
+    "network": "network-status", "bluetooth": "bluetooth", "sound": "sound", "volume": "sound", "battery": "powersleep",
+    "power": "powersleep", "storage": "storagesense", "updates": "windowsupdate", "update": "windowsupdate",
+}
+
 
 def control_windows_setting(setting: str, value: Optional[str] = None) -> Dict[str, Any]:
     """
-    Controls standard everyday Windows features and settings:
-    volume_up, volume_down, mute_toggle, open_task_manager, open_settings,
-    empty_recycle_bin (HIGH_RISK), lock_workstation (MODERATE_RISK), clipboard_get, clipboard_set.
+    Controls this PC. `setting` is one of: volume_up, volume_down, mute_toggle, lock_workstation, open_task_manager, empty_recycle_bin, clipboard_get, clipboard_set, open_settings. For screen brightness, dark mode, wifi, bluetooth, sound or battery use open_settings with `value` "brightness", "dark mode", "night light", "wifi", "bluetooth", "sound", "battery", "storage" or "updates": it opens that page and the user changes it there.
     """
     st = setting.strip().lower()
 
@@ -570,8 +679,11 @@ def control_windows_setting(setting: str, value: Optional[str] = None) -> Dict[s
 
     elif st in ("open_settings", "settings"):
         try:
-            subprocess.Popen(["cmd", "/c", "start", "ms-settings:"])
-            return {"success": True, "setting": "open_settings", "action": "Opened Windows Settings app."}
+            page = SETTINGS_PAGES.get(re.sub(r"[\s_-]", "", (value or "").lower()), "")
+            # Only the fixed page names above ever reach the command line.
+            subprocess.Popen(["cmd", "/c", "start", f"ms-settings:{page}"])
+            action = f"Opened the {value.strip().lower()} page in Windows Settings; change it there." if page else "Opened Windows Settings app."
+            return {"success": True, "setting": "open_settings", "action": action}
         except Exception as e:
             return {"success": False, "error": f"Failed to open Windows Settings: {e}"}
 
@@ -776,7 +888,7 @@ def generate_daily_briefing(city: str = "auto") -> Dict[str, Any]:
 
     # 2. Pending Reminders
     reminders = _load_reminders()
-    pending = [r for r in reminders if r.get("status") == "pending"]
+    pending = [_with_when_text(r) for r in reminders if r.get("status") == "pending"]
 
     # 2b. Pending To-Dos
     todos = _load_todos()
@@ -786,7 +898,7 @@ def generate_daily_briefing(city: str = "auto") -> Dict[str, Any]:
     weather_summary = "Weather information unavailable."
     try:
         from tools.web_tools import get_weather
-        weather_res = get_weather(resolved_city if resolved_city not in ("auto", "local") else "local")
+        weather_res = get_weather(resolved_city if resolved_city not in ("auto", "local") else "")
         if weather_res and isinstance(weather_res, str):
             weather_summary = weather_res[:300]
     except Exception:
@@ -796,7 +908,7 @@ def generate_daily_briefing(city: str = "auto") -> Dict[str, Any]:
     reminders_bullets = ""
     if pending:
         for r in pending[:5]:
-            reminders_bullets += f"- **{r.get('title')}**: due at {r.get('trigger_at', 'soon')}\n"
+            reminders_bullets += f"- **{r.get('title')}**: {r.get('when_text', 'soon')}\n"
     else:
         reminders_bullets = "- No pending reminders scheduled.\n"
 
@@ -858,6 +970,26 @@ def _save_todos(todos: List[Dict[str, Any]]) -> None:
         json.dump(todos, f, indent=2)
 
 
+def _find_todo(items: list[dict], item_id: str, words: str) -> tuple[Optional[dict], Optional[str]]:
+    """The one item that is meant, or what to tell the user. Never just the first that looks similar."""
+    for item in items:
+        if item_id and item.get("item_id") == item_id:
+            return item, None
+    key = (item_id or words or "").strip().lower()
+    if key:
+        names = [(i, {str(i.get("title", "")).lower(), str(i.get("content", "")).lower()}) for i in items]
+        found = [i for i, n in names if key in n]
+        if not key.isdigit():  # "todo 2" is not "buy 2 pens"; "bill" may be "bills", but "app" is not "apply"
+            found = (found or [i for i, n in names if any(re.search(rf"(?<!\w){re.escape(key)}(?!\w)", t) for t in n)]
+                     or [i for i, n in names if len(key) > 3 and any(re.search(rf"(?<!\w){re.escape(key)}", t) for t in n)])
+        found = [i for i in found if i.get("status") != "completed"] or found
+        if len(found) == 1 or len({str(i.get("content") or i.get("title")).lower() for i in found}) == 1:  # the same thing twice
+            return found[0], None
+        if found:
+            return None, f"Which one do you mean: {', '.join(repr(i.get('content') or i.get('title')) for i in found[:5])}?"
+    return None, f"I couldn't find '{item_id or words}' in your list."
+
+
 def manage_personal_notes_and_todos(
     action: str = "list",
     content: Optional[str] = None,
@@ -909,15 +1041,24 @@ def manage_personal_notes_and_todos(
                 "content": item_text,
                 "status": "pending",
                 "message": f"Added \"{item_text}\" to your {'to-dos' if cat == 'todo' else cat + 's'}."
+                           # the AI called this "a reminder", and the user would wait for it to ring
+                           + (" It will NOT ring: don't call it a reminder, and if the user wanted one, ask when." if reminder_time.user_words.get() else "")
             }
 
         elif act == "list":
             pending_todos = [i for i in items if i.get("category") == "todo" and i.get("status") == "pending"]
             completed_todos = [i for i in items if i.get("category") == "todo" and i.get("status") == "completed"]
             notes_list = [i for i in items if i.get("category") == "note"]
+
+            def lines(entries: list[dict]) -> str:
+                return "".join(f"\n- {i.get('content') or i.get('title')}" for i in entries)
+
             return {
                 "success": True,
                 "action": "list",
+                # Finished to-dos are not read out: they looked as if they were still to do.
+                "message": ("Your to-dos:" + lines(pending_todos) if pending_todos else "You have no to-dos left." if completed_todos else "Your to-do list is empty.")
+                           + ("\n\nYour notes:" + lines(notes_list) if notes_list else ""),
                 "total_items": len(items),
                 "pending_todos_count": len(pending_todos),
                 "pending_todos": pending_todos,
@@ -927,19 +1068,9 @@ def manage_personal_notes_and_todos(
             }
 
         elif act == "complete":
-            search_key = (item_id or content or title or "").strip().lower()
-            target = None
-            for item in items:
-                if item_id and item.get("item_id") == item_id:
-                    target = item
-                    break
-                combined = f"{item.get('item_id', '')} {item.get('title', '')} {item.get('content', '')}".lower()
-                if search_key and search_key in combined:
-                    target = item
-                    break
-
-            if not target:
-                return {"success": False, "error": f"Item matching id='{item_id}' or content='{content or title}' not found."}
+            target, problem = _find_todo(items, item_id, content or title)
+            if problem:
+                return {"success": False, "error": problem}
 
             target["status"] = "completed"
             target["completed_at"] = datetime.now(timezone.utc).isoformat()
@@ -954,24 +1085,11 @@ def manage_personal_notes_and_todos(
             }
 
         elif act == "delete":
-            search_key = (item_id or content or title or "").strip().lower()
-            idx_to_remove = None
-            removed_item = None
-            for idx, item in enumerate(items):
-                if item_id and item.get("item_id") == item_id:
-                    idx_to_remove = idx
-                    removed_item = item
-                    break
-                combined = f"{item.get('item_id', '')} {item.get('title', '')} {item.get('content', '')}".lower()
-                if search_key and search_key in combined:
-                    idx_to_remove = idx
-                    removed_item = item
-                    break
+            removed_item, problem = _find_todo(items, item_id, content or title)
+            if problem:
+                return {"success": False, "error": problem}
 
-            if idx_to_remove is None:
-                return {"success": False, "error": f"Item matching id='{item_id}' or content='{content or title}' not found."}
-
-            items.pop(idx_to_remove)
+            items.remove(removed_item)
             _save_todos(items)
             return {
                 "success": True,
@@ -1157,9 +1275,9 @@ def compose_and_launch_message(
     open_client: bool = False
 ) -> Dict[str, Any]:
     """
-    Everyday Email & Message Composer Tool (Phase 7.0).
-    Formats a clean email or message draft, copies the formatted body to the system clipboard,
-    and optionally opens Gmail or the default mailto client with pre-populated fields.
+    Prepares an email or WhatsApp message. It never sends: the draft is copied and, with open_client=True, opened for
+    the user to check and send. Write the full text in `body`, in the user's own words and language. `channel` is
+    "whatsapp", "gmail", "mailto" (default email app) or "clipboard". `recipient` is the name, email or phone number given; a name is enough.
     """
     import urllib.parse
     import webbrowser
@@ -1268,21 +1386,30 @@ def compose_and_launch_message(
         if chan == "gmail":
             url_opened = f"https://mail.google.com/mail/?view=cm&fs=1&to={to_enc}&su={su_enc}&body={body_enc}"
             try:
-                webbrowser.open(url_opened)
-                client_launched = True
+                client_launched = bool(webbrowser.open(url_opened))
             except Exception as e:
                 log.warning(f"Could not open Gmail compose URL: {e}")
         elif chan in ("mailto", "email"):
             url_opened = f"mailto:{clean_recipient}?subject={su_enc}&body={body_enc}"
             try:
-                webbrowser.open(url_opened)
-                client_launched = True
+                client_launched = bool(webbrowser.open(url_opened))
             except Exception as e:
                 log.warning(f"Could not open mailto URL: {e}")
 
+        elif chan == "whatsapp":
+            # Only a full international number works; otherwise WhatsApp asks the user to choose the chat.
+            digits = re.sub(r"\D", "", clean_recipient.replace("(0)", ""))
+            digits = re.sub(r"^910(?=\d{10}$)", "91", digits)  # "+91 098765 43210"
+            full_number = digits if re.fullmatch(r"[1-9][0-9]{10,14}", digits) else ""
+            url_opened = f"https://wa.me/{full_number}?text={body_enc}"
+            try:
+                client_launched = bool(webbrowser.open(url_opened))
+            except Exception as e:
+                log.warning(f"Could not open WhatsApp: {e}")
+
     status_msg = f"Message drafted and copied to clipboard ({len(formatted_body)} chars)."
     if client_launched:
-        status_msg += f" Opened {chan} client."
+        status_msg += f" Opened {chan} client. Not sent yet: the user checks it and presses send."
 
     return {
         "success": True,

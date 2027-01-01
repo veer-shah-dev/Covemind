@@ -10,6 +10,8 @@ from typing import Optional, Iterator, Callable, Any, Dict, List
 import os
 
 from core.logger import log, error_log
+from core.reminder_time import earlier_words, user_words
+from core.brain.task_model import turn_actions
 from core.config import (
     get_api_key, get_model_name, get_groq_api_key, 
     get_openai_api_key, get_ollama_host, get_primary_engine, get_groq_model
@@ -28,6 +30,7 @@ except ImportError:
 from core.brain.llm_providers import (
     OpenAICompatibleClient, ProviderError, CircuitBreaker, classify_provider_error,
     RATE_LIMIT, BAD_REQUEST, MODEL_NOT_FOUND, pick_replacement_model,
+    DEFAULT_GEMINI_MODEL, FULL_GEMINI_MODEL, SERVICE,
     DEFAULT_GROQ_MODEL, default_request_timeout, default_max_output_tokens,
     default_ollama_model, default_openai_model,
 )
@@ -62,7 +65,8 @@ class ReasoningEngine:
         "web_search", "search_news", "get_weather", "fetch_webpage", "read_and_summarize_webpage",
         "read_file", "list_directory", "find_files", "search_in_files", "create_reminder_or_timer",
         "list_and_manage_reminders", "manage_personal_notes_and_todos", "open_application",
-        "get_system_info", "generate_daily_briefing",
+        "get_system_info", "generate_daily_briefing", "control_windows_setting", "compose_and_launch_message",
+        "smart_organize_folder", "summarize_local_document", "take_screenshot",
     }
     BACKOFF_BASE = 2.0
 
@@ -87,7 +91,7 @@ class ReasoningEngine:
         # Per-provider health. A failure opens the breaker for a cool-down, after which the
         # provider is retried automatically (it is never disabled for the whole session).
         self._breakers: dict[str, CircuitBreaker] = {
-            name: CircuitBreaker(name) for name in ("gemini", "groq", "openai", "ollama")
+            name: CircuitBreaker(name) for name in ("gemini", "gemini_backup", "groq", "openai", "ollama")
         }
         self._last_error: Optional[str] = None
         self._model_recovery_at: dict[str, float] = {}
@@ -99,6 +103,7 @@ class ReasoningEngine:
         self._system_prompt = ""
         self._session_chats: dict[str, Any] = {}
         self._session_histories: dict[str, list[dict]] = {}
+        self._acted_on: dict[str, str] = {}  # per chat, the last message that led to an action
         
         self._apply_provider_preference()
 
@@ -386,7 +391,7 @@ class ReasoningEngine:
             elif param.annotation == float: ptype = "number"
             elif param.annotation == list: ptype = "array"
             elif param.annotation == dict: ptype = "object"
-            parameters["properties"][name] = {"type": ptype, "description": f"Parameter {name}"}
+            parameters["properties"][name] = {"type": ptype}
             if param.default == inspect.Parameter.empty:
                 parameters["required"].append(name)
                 
@@ -394,7 +399,8 @@ class ReasoningEngine:
             "type": "function",
             "function": {
                 "name": func.__name__,
-                "description": (func.__doc__ or "").strip().split("\n")[0] if func.__doc__ else "No description",
+                # Everything before "Args:": the first line alone hid what a tool can do ("add", "complete", ...).
+                "description": " ".join((func.__doc__ or "No description").split("Args:")[0].split())[:700],
                 "parameters": parameters
             }
         }
@@ -428,13 +434,22 @@ class ReasoningEngine:
             try:
                 res = client.chat.completions.create(**kwargs)
             except Exception as e:
-                # If Groq validation fails (e.g. hallucinated tool, OTPM, rate limit), retry without tools and smaller max_tokens
+                done = self._already_done()
+                if done:
+                    self._session_histories.setdefault(session_key, []).append({"role": "assistant", "content": done})
+                    return done
+                # A refused tool call or a too large request is asked again without tools. A plain rate limit is not:
+                # the caller waits or moves to the next provider, which can still do what the user asked.
                 error_str = str(e)
                 is_tool_err = "tool_use_failed" in error_str or "invalid_request_error" in error_str or "attempted to call tool" in error_str
-                is_rate_limit = "429" in error_str or "rate_limit" in error_str or "tokens" in error_str or "OTPM" in error_str or "Request too large" in error_str
-                if (is_tool_err or is_rate_limit) and ("tools" in kwargs or kwargs.get("max_tokens", 800) > 400):
+                is_too_large = "Request too large" in error_str or "413" in error_str
+                if (is_tool_err or is_too_large) and ("tools" in kwargs or kwargs.get("max_tokens", 800) > 400):
                     log.warning(f"Groq API issue ({error_str[:60]}). Retrying with trimmed parameters...")
-                    kwargs.pop("tools", None)
+                    if kwargs.pop("tools", None):
+                        # Without this the AI writes "reminder set" although nothing happened.
+                        kwargs["messages"] = messages + [{"role": "system", "content": (
+                            "You have no tools for this answer, so you cannot do anything on the PC. If the user asked for an "
+                            "action, say plainly that it was NOT done and to try again in a minute. Otherwise just answer.")}]
                     kwargs["max_tokens"] = 1000 if _is_reasoning_model(model_name) else 400
                     time.sleep(2)
                     try:
@@ -528,10 +543,11 @@ class ReasoningEngine:
                         "content": str(result)[:2000]
                     })
             else:
-                self._session_histories.setdefault(session_key, []).append({"role": "assistant", "content": msg.content or ""})
-                return str(msg.content or "")
+                text = msg.content or self._already_done(stopped=False) or ""
+                self._session_histories.setdefault(session_key, []).append({"role": "assistant", "content": text})
+                return str(text)
                 
-        return "Error: Maximum tool call iterations reached."
+        return self._already_done() or "Error: Maximum tool call iterations reached."
 
     def _clean_last_chat_turn(self, raw_message: str, chat: Optional[Any] = None):
         """Reset the text of the last user message in Gemini history to be the raw (non-RAG) message."""
@@ -591,6 +607,12 @@ class ReasoningEngine:
             had_auth_or_quota_error = True
         if self._last_error and classify_provider_error(self._last_error) in (RATE_LIMIT, "auth"):
             had_auth_or_quota_error = True
+
+        # One Gemini model can be overloaded or used up for free keys while the other still answers.
+        answer = self._gemini_backup(message, history[:-1])
+        if answer:
+            history.append({"role": "assistant", "content": answer})
+            return answer
 
         # Fallback chain: Groq → OpenAI → local Ollama. Providers whose circuit breaker is
         # open (recent failure) are skipped until their cool-down passes.
@@ -667,8 +689,14 @@ class ReasoningEngine:
         has_cloud = bool(self._client or self.groq_key or self.openai_key)
         ollama_up = self._ollama_reachable()
         if not (has_cloud or ollama_up):
-            return ("⚠️ No AI provider is set up yet. Open Settings → AI providers (or the Setup wizard) "
-                    "and add a key, or install Ollama for offline use.")
+            return ("I can't answer that yet: it needs the AI, which is not set up. Nothing was changed. To add it, "
+                    "press Setup at the top. There are free options.\n\n"
+                    "These already work without it:\n"
+                    "- Remind me in 20 minutes to call Mom\n"
+                    "- Add buy milk to my to-do list\n"
+                    "- Weather in Surat\n"
+                    "- Open Notepad\n"
+                    "- Find PDF files in my Downloads")
         if not has_cloud:
             return ("⚠️ Local AI (Ollama) didn't answer in time. Your PC may need a smaller model, "
                     "or try again in a moment once it has warmed up.")
@@ -695,6 +723,29 @@ class ReasoningEngine:
         if self._model_name and not self._model_name.lower().startswith("gemini") and self.is_offline:
             return self._model_name
         return self.ollama_model
+
+    def _gemini_backup(self, message: str, history: list[dict]) -> Optional[str]:
+        """Answer with the other Gemini model and the same tools. None when it can't help."""
+        if (self._client is None or self._preferred_provider != "gemini"
+                or self._breakers["gemini"].last_failure_kind not in (RATE_LIMIT, SERVICE)
+                or not self._breakers["gemini_backup"].allow()):
+            return None
+        other = FULL_GEMINI_MODEL if self._model_name == DEFAULT_GEMINI_MODEL else DEFAULT_GEMINI_MODEL
+        try:
+            chat = self._client.chats.create(
+                model=other,
+                history=[types.Content(role="model" if t["role"] == "assistant" else "user", parts=[types.Part(text=t["content"])])
+                         for t in history if t.get("content")],
+                config=types.GenerateContentConfig(system_instruction=self._system_prompt, temperature=0.4,
+                                                   tools=self._tools, max_output_tokens=self.max_output_tokens),
+            )
+            text = getattr(chat.send_message(message), "text", None)
+            self._breakers["gemini_backup"].record_success()
+            return text or self._already_done(stopped=False)  # None lets the next AI try, so not after an action
+        except Exception as e:
+            self._breakers["gemini_backup"].record_failure(classify_provider_error(e), e)
+            log.warning(f"[ReasoningEngine] {other} could not answer either: {str(e)[:120]}")
+            return self._already_done()
 
     def _gemini_oneshot(self, messages: list[dict]) -> str:
         """Single Gemini completion from OpenAI-style messages (no tools, no chat session)."""
@@ -780,7 +831,48 @@ class ReasoningEngine:
                 and "GenerateRequestsPerDay" not in text
                 and attempt < self.MAX_RETRIES - 1)
 
-    def send_message(
+    @staticmethod
+    def _already_done(stopped: bool = True) -> Optional[str]:
+        """What to tell the user when the AI fails after it acted. None when nothing was done, so asking again is safe."""
+        done = turn_actions.get()
+        if not done:
+            return None
+        return f"Done: {'; '.join(done)}." + (" (The AI service stopped before it could say more.)" if stopped else "")
+
+    def _said(self, message: str, session_id: Optional[str], user_id: Optional[str]) -> str:
+        """The user's last few messages: an answer like "in the morning" belongs to the one before it."""
+        key = self._make_session_key(session_id, user_id)
+        said = [t["content"] for t in self._session_histories.get(key, []) if t.get("role") == "user" and t.get("content")]
+        said = [s[:1200] for s in said]
+        if self._acted_on.get(key) in said:  # a time used for one reminder says nothing about the next
+            said = said[len(said) - said[::-1].index(self._acted_on[key]):]
+        return "\n".join(said[-3:] + [earlier_words.get(), message])
+
+    def _end_turn(self, said: str, session_id: Optional[str], user_id: Optional[str]) -> None:
+        if turn_actions.get():
+            self._acted_on[self._make_session_key(session_id, user_id)] = said[:1200]
+        user_words.set(None)
+        turn_actions.set(None)
+
+    def send_message(self, message: str, raw_message: Optional[str] = None, session_id: Optional[str] = None,
+                     user_id: Optional[str] = None) -> str:
+        user_words.set(self._said(raw_message or message, session_id, user_id))
+        turn_actions.set([])
+        try:
+            return self._send_message(message, raw_message=raw_message, session_id=session_id, user_id=user_id)
+        finally:
+            self._end_turn(raw_message or message, session_id, user_id)
+
+    def stream_message(self, message: str, system_prompt: str, raw_message: Optional[str] = None,
+                       session_id: Optional[str] = None, user_id: Optional[str] = None) -> Iterator[str]:
+        user_words.set(self._said(raw_message or message, session_id, user_id))
+        turn_actions.set([])
+        try:
+            yield from self._stream_message(message, system_prompt, raw_message=raw_message, session_id=session_id, user_id=user_id)
+        finally:
+            self._end_turn(raw_message or message, session_id, user_id)
+
+    def _send_message(
         self,
         message: str,
         raw_message: Optional[str] = None,
@@ -802,11 +894,16 @@ class ReasoningEngine:
                     response = chat.send_message(message)
                     self._breakers["gemini"].record_success()
                     self._clean_last_chat_turn(raw_msg, chat=chat)
-                    text = getattr(response, "text", None)
+                    text = getattr(response, "text", None) or self._already_done(stopped=False)
                     history.append({"role": "user", "content": raw_msg})
                     history.append({"role": "assistant", "content": text or ""})
                     return text or "[Covemind returned an empty response]"
                 except Exception as e:
+                    done = self._already_done()
+                    if done:
+                        self._record_provider_failure("gemini", e)
+                        history += [{"role": "user", "content": raw_msg}, {"role": "assistant", "content": done}]
+                        return done
                     if classify_provider_error(e) == MODEL_NOT_FOUND and self._recover_model("gemini"):
                         chat = self.create_chat_session(self._system_prompt, self._tools,
                                                         session_id=session_id, user_id=user_id)
@@ -827,7 +924,7 @@ class ReasoningEngine:
 
     # ─── Streaming ────────────────────────────────────────────────────────────
 
-    def stream_message(
+    def _stream_message(
         self,
         message: str,
         system_prompt: str,
@@ -873,11 +970,20 @@ class ReasoningEngine:
                             full_response += chunk.text
                             yield chunk.text
 
+                if not full_response:  # it acted without a word
+                    full_response = self._already_done(stopped=False) or ""
+                    yield full_response
                 self._breakers["gemini"].record_success()
                 history.append({"role": "user", "content": raw_msg})
                 history.append({"role": "assistant", "content": full_response})
                 return
             except Exception as e:
+                done = self._already_done()
+                if done:
+                    self._record_provider_failure("gemini", e)
+                    history += [{"role": "user", "content": raw_msg}, {"role": "assistant", "content": full_response or done}]
+                    yield (chr(10) if full_response else "") + done
+                    return
                 if (not full_response and classify_provider_error(e) == MODEL_NOT_FOUND
                         and self._recover_model("gemini")):
                     chat = self.create_chat_session(system_prompt, self._tools, session_id=session_id, user_id=user_id)

@@ -332,8 +332,8 @@ def resolve_user_folder(name: str) -> Path:
 
 def find_files(directory: str = "Documents", pattern: str = "*", max_results: int = 50) -> str:
     """
-    Find files by name or type (e.g. pattern '*.pdf' or '*.jpg;*.png') inside a folder and its
-    subfolders. Use this to locate files; use search_in_files to search text inside files.
+    Find the user's files by name or type (e.g. pattern '*resume*' or '*.jpg;*.png') inside a folder and its
+    subfolders: "where is my ...". Nothing found? Try Documents, Desktop and Downloads. Use search_in_files for text inside files.
 
     Args:
         directory:   Folder to search: 'Downloads', 'Documents', 'Desktop', 'Pictures' or a path.
@@ -378,7 +378,7 @@ def find_files(directory: str = "Documents", pattern: str = "*", max_results: in
 
 def search_in_files(directory: str, query: str, extension: str = ".txt") -> str:
     """
-    Search for a text query across all files of a given extension in a directory.
+    Search for text INSIDE files of a given extension in a directory. To find a file by its name use find_files.
 
     Args:
         directory: Root directory to search in.

@@ -117,8 +117,18 @@ def test_provider_check_returns_friendly_messages(client, monkeypatch):
 
     monkeypatch.setattr(server_module, "_check_provider", rejected)
     res = client.post("/settings/test-provider", json={"provider": "gemini", "api_key": "x"}, headers=_auth_headers()).json()
-    assert res["ok"] is False and "rejected" in res["message"]
+    assert res["ok"] is False and "did not accept this key" in res["message"]
     assert "INVALID_ARGUMENT" not in res["message"]
+
+    # No internet is not a bad key (Windows words it like this, without "connection").
+    import httpx
+
+    def offline(provider, key, host):
+        raise httpx.ConnectError("[Errno 11001] getaddrinfo failed")
+
+    monkeypatch.setattr(server_module, "_check_provider", offline)
+    res = client.post("/settings/test-provider", json={"provider": "gemini", "api_key": "x"}, headers=_auth_headers()).json()
+    assert res["ok"] is False and "internet" in res["message"] and "not checked" in res["message"]
 
     monkeypatch.setattr(server_module, "_check_provider", lambda p, k, h: {"models": ["m1"]})
     res = client.post("/settings/test-provider", json={"provider": "groq", "api_key": "x"}, headers=_auth_headers()).json()
@@ -168,13 +178,11 @@ def test_websocket_delivers_instant_answers(client):
 
 
 def test_tool_results_are_humanized_without_a_model():
-    from datetime import datetime, timedelta, timezone
     from core.brain.assistant_orchestrator import AssistantOrchestrator
     from core.brain.task_model import TaskStep
-    when = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
     task = SimpleNamespace(plan=[TaskStep(step_id="s1", description="", capability="everyday", tool_name="create_reminder_or_timer")])
-    text = AssistantOrchestrator._humanize_result(task, {"s1": {"success": True, "title": "stretch", "trigger_at": when}})
-    assert text.startswith("Okay, I'll remind you to stretch at ")
+    text = AssistantOrchestrator._humanize_result(task, {"s1": {"success": True, "title": "stretch", "when_text": "tomorrow at 7:00 AM"}})
+    assert text == "Okay, I'll remind you tomorrow at 7:00 AM: stretch."
     assert AssistantOrchestrator._humanize_result(task, {"s1": {"success": False, "error": "disk full"}}) == "That didn't work: disk full."
 
 

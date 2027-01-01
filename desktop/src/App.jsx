@@ -98,6 +98,19 @@ function App() {
     fetchTodos()
   }, [fetchReminders, fetchTodos])
 
+  // "Today" and "tomorrow" in the lists go stale while the app stays open overnight
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === 'visible' && refreshEveryday()
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', refreshEveryday)
+    const timer = setInterval(refreshEveryday, 10 * 60 * 1000)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', refreshEveryday)
+      clearInterval(timer)
+    }
+  }, [refreshEveryday])
+
   // ─── Voice ───────────────────────────────────────────────────────────────
   const speakText = async (text) => {
     if (!text || !voiceReplyRef.current) return
@@ -170,7 +183,7 @@ function App() {
         setPendingConfirmation(null)
       } else if (data.type === 'reminder_triggered') {
         refreshEveryday()
-        systemMessage(`⏰ Reminder: ${data.title}${data.message ? ' - ' + data.message : ''}`)
+        systemMessage(`⏰ Reminder: ${data.title}${data.message && data.message !== data.title ? ' - ' + data.message : ''}`)
       } else if (data.type === 'TASK_CANCELLED') {
         setStatus('IDLE')
         setPendingConfirmation(null)
@@ -501,7 +514,7 @@ function App() {
           onFinish={(name) => {
             setShowOnboarding(false)
             writePref('jarvis_onboarding_done', 'true')
-            addMessage({ sender: 'Covemind', text: `Welcome aboard${name ? ', ' + name : ''}! How can I help you today?` })
+            addMessage({ sender: 'Covemind', text: `Welcome aboard${name ? ', ' + name : ''}! Try “remind me in 20 minutes to call Mom” or “add buy milk to my to-do list”.` })
           }}
         />
         <SettingsPanel isOpen={showSettings} token={token} onClose={() => setShowSettings(false)} />

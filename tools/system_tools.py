@@ -13,7 +13,7 @@ from core.security import guard, hard_block_reason
 
 
 def execute_command(command: str) -> str:
-    """Execute a system command on the user's PC. Dangerous commands require explicit confirmation.
+    """Run a Windows command. Last resort, when no other tool fits: never for opening apps, battery, storage, volume or settings. Dangerous commands require explicit confirmation.
 
     Args:
         command: The shell command string to execute.

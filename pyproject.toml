@@ -3,7 +3,7 @@ name = "covemind"
 version = "0.9.3"
 description = "Covemind - a private, local-first personal AI assistant for Windows"
 readme = "README.md"
-requires-python = ">=3.10,<3.13"
+requires-python = ">=3.12,<3.13"
 license = { text = "MIT" }
 
 # Core runtime: chat, tools, memory, API server. Lower bounds are the versions the test suite
@@ -66,8 +66,6 @@ packaging = ["pyinstaller>=6.10"]
 
 [tool.uv]
 package = false
-# onnxruntime >= 1.24 ships no Python 3.10 wheels (but does not declare that in its metadata).
-constraint-dependencies = ["onnxruntime<1.24; python_version < '3.11'"]
 # Test configuration lives in pytest.ini.
 
 [tool.ruff]

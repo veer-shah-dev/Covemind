@@ -4,6 +4,7 @@ Structured tool calling hub with schemas, permission checks,
 execution validation, and dynamic tool discovery.
 """
 
+import difflib
 import time
 from dataclasses import dataclass, field
 from typing import Optional, Callable, Any
@@ -11,7 +12,7 @@ from enum import Enum
 
 from core.logger import log, error_log
 from core.security import guard, RiskLevel, UNTRUSTED_SOURCE_TOOLS
-from core.brain.task_model import current_turn_security
+from core.brain.task_model import current_turn_security, turn_actions
 
 
 def _activity(kind: str, **fields) -> None:
@@ -116,6 +117,28 @@ def jarvis_tool(
         return func
 
     return decorator
+
+
+# Only look something up; running them again changes nothing.
+SAFE_TO_REPEAT = {
+    "web_search", "search_news", "get_weather", "fetch_webpage", "read_and_summarize_webpage", "read_file", "list_directory",
+    "find_files", "search_in_files", "get_file_info", "get_system_info", "list_open_windows", "analyze_screen",
+    "summarize_local_document", "generate_daily_briefing", "get_active_window_context", "list_scheduled_tasks", "graphify_query",
+}
+
+
+def _in_plain_words(result: Any) -> str:
+    if not isinstance(result, dict):
+        return str(result)[:300]
+    if result.get("when_text"):
+        return f"{result.get('title', 'Reminder')}: {result['when_text']}"
+    return str(result.get("message") or result.get("action") or "the action you asked for")[:300]
+
+
+def no_such_tool(name: str, known: list[str]) -> str:
+    """AI models sometimes shorten a tool's name; naming the closest one lets them correct themselves."""
+    close = difflib.get_close_matches(name, known, n=1)
+    return f"Tool '{name}' not found in registry." + (f" Nothing was done. Did you mean '{close[0]}'? Call that one." if close else "")
 
 
 class ToolRouter:
@@ -451,7 +474,7 @@ class ToolRouter:
                 success=False,
                 status="FAILED",
                 output=None,
-                error=f"Tool '{name}' not found in registry."
+                error=no_such_tool(name, list(self._registry))
             )
 
         # 1. Validate arguments using Pydantic
@@ -553,6 +576,9 @@ class ToolRouter:
                 error_msg = f"Tool '{name}' execution timed out after {timeout_sec}s."
                 error_log.error(error_msg)
                 
+                if turn_actions.get() is not None and name not in SAFE_TO_REPEAT:
+                    turn_actions.get().append(f"I started it, but it took too long, so please check whether it finished ({name.replace('_', ' ')})")
+
                 # Signal cooperative cancellation if available
                 if cancellation_token and hasattr(cancellation_token, "set"):
                     cancellation_token.set()
@@ -616,6 +642,13 @@ class ToolRouter:
             _activity("tool", tool=name, risk=eff_risk.value, args=args,
                       ok=bool(ver_res.verified and not is_error_str),
                       summary=result_summary, ms=round(elapsed_ms))
+
+            # Remembered so that a request is never carried out twice when the AI drops out halfway.
+            done = turn_actions.get()
+            refused = is_error_str or isinstance(result, dict) and result.get("success") is False  # nothing happened
+            if done is not None and name not in SAFE_TO_REPEAT and args.get("action") not in ("list", "read", "history") and not refused:
+                ok = ver_res.verified
+                done.append(_in_plain_words(result) if ok else f"I tried, but could not confirm it: {ver_res.details or result_summary}")
 
             # If post-conditions were unverified or tool returned error, fail execution
             if not ver_res.verified or is_error_str:

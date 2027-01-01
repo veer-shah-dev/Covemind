@@ -91,7 +91,9 @@ test.beforeEach(async () => {
   }
   for (const dir of [env.APPDATA, env.LOCALAPPDATA]) fs.mkdirSync(dir, { recursive: true })
 
-  electronApp = await electron.launch({ args: [desktopDir], cwd: desktopDir, env })
+  // COVEMIND_APP_EXE: test an installed Covemind instead of the source code.
+  const installed = process.env.COVEMIND_APP_EXE
+  electronApp = await electron.launch(installed ? { executablePath: installed, env } : { args: [desktopDir], cwd: desktopDir, env })
   page = await electronApp.firstWindow()
   // The app is ready once the chat box is shown (the backend started and we signed in).
   await expect(page.getByLabel('Message Covemind')).toBeVisible({ timeout: 90_000 })
@@ -149,6 +151,27 @@ test('first run: set up local AI in the wizard, then get an answer', async () =>
   await expect(page.getByText('Hello from the mock AI.')).toBeVisible()
 })
 
+test('first run: finish setup without AI, then set a reminder', async () => {
+  const wizard = page.getByLabel('Covemind setup')
+  await page.getByPlaceholder('Your name').fill('Test User')
+  await page.getByRole('button', { name: 'Next' }).click()
+  await expect(wizard.getByText(/Google may use what you type/)).toBeVisible()
+
+  // A key from another company is explained before anything is sent or saved.
+  await page.getByLabel(/Google Gemini API key/).fill('gsk_made_up_key')
+  await page.getByRole('button', { name: 'Save key' }).click()
+  await expect(wizard.getByText(/looks like a Groq key/)).toBeVisible()
+
+  await page.getByRole('button', { name: 'Next' }).click() // privacy
+  await page.getByRole('button', { name: 'Next' }).click() // ready check
+  await page.getByRole('button', { name: 'Finish setup' }).click()
+  await expect(wizard).toBeHidden()
+  await expect(page.getByText(/Welcome aboard, Test User! Try/)).toBeVisible()
+
+  await send('remind me in 20 minutes to call mom')
+  await expect(page.getByText(/remind you .*call mom/)).toBeVisible()
+})
+
 test('permission prompt: Allow lets the action run', async () => {
   await skipSetupIfShown()
   await send('E2E-ASK open my app')
@@ -184,4 +207,21 @@ test('Stop answers a waiting permission prompt', async () => {
   await page.getByRole('button', { name: 'Stop' }).click()
   await expect(card).toBeHidden()
   await expect(page.getByText('Stopped.', { exact: true })).toBeVisible()
+})
+
+test('reminders: asks when the time is unclear, then sets, shows and rings it', async () => {
+  await skipSetupIfShown()
+  await send('hey covemind can you remind me to take my medicine every day at nine')
+  await expect(page.getByText('Is that 9:00 in the morning or 9:00 at night?')).toBeVisible()
+  await send('night')
+  await expect(page.getByText(/Okay, I'll remind you every day at 9:00 PM, starting (today|tomorrow).*: take my medicine\./)).toBeVisible()
+  await expect(page.getByText(/^every day at 9:00 PM, next (today|tomorrow)/)).toBeVisible()
+
+  await send('remind me to call mom')
+  await expect(page.getByText(/^When should I remind you\?/)).toBeVisible()
+  await send('never mind')
+  await expect(page.getByText("Okay, I won't set that reminder.")).toBeVisible()
+
+  await send('remind me in 2 seconds to stretch')
+  await expect(page.getByText('⏰ Reminder: stretch', { exact: true })).toBeVisible()
 })

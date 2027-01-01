@@ -9,6 +9,7 @@ Provides internet research capabilities:
 
 import json
 import re
+from datetime import datetime
 from typing import Optional
 from urllib.parse import urlencode, quote_plus
 
@@ -213,20 +214,55 @@ def fetch_webpage(url: str, max_chars: int = 8_000) -> str:
         return f"Error fetching webpage: {str(e)}"
 
 
+def _saved_city() -> str:
+    """The city from the set-up; without one the weather service guesses it from the internet connection."""
+    from core.paths import user_preferences_file
+    try:
+        return str(json.loads(user_preferences_file().read_text(encoding="utf-8")).get("preferred_city") or "").strip()
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def _forecast_text(data: dict, location: str) -> str:
+    """wttr.in's JSON as a few plain lines: now, and rain chance and temperatures for three days."""
+    now = data["current_condition"][0]
+    place = location or data["nearest_area"][0]["areaName"][0]["value"]
+    lines = [f"The current weather in {place}: {now['weatherDesc'][0]['value'].strip()}, {now['temp_C']}°C, feels like {now['FeelsLikeC']}°C"]
+    try:
+        seen = datetime.strptime(now["localObsDateTime"], "%Y-%m-%d %I:%M %p")
+        hour = seen.hour if data["weather"][0].get("date", f"{seen:%Y-%m-%d}") == f"{seen:%Y-%m-%d}" else 0  # measured before midnight
+    except (KeyError, ValueError):
+        hour = 0
+    for day, name in zip(data["weather"], ("Today", "Tomorrow", "Day after tomorrow")):
+        # Each entry covers three hours ("1500" = 3 to 6 PM); this morning's rain says nothing about tonight.
+        coming = [h for h in day["hourly"] if name != "Today" or int(h.get("time", 2100)) // 100 + 3 > hour]
+        rain = max(int(h["chanceofrain"]) for h in coming or day["hourly"])
+        lines.append(f"{name}: {day['mintempC']} to {day['maxtempC']}°C, chance of rain {rain}%")
+    return "\n".join(lines)
+
+
 def get_weather(location: str = "") -> str:
     """
-    Get the current weather for a location.
+    Get the weather now and the forecast for today, tomorrow and the day after (temperature, chance of rain).
     Uses the free wttr.in service — no API key required.
 
     Args:
-        location: City name, coordinates, or airport code (e.g., 'London', 'New York', 'JFK'). If empty, uses current IP location.
+        location: City name, coordinates, or airport code (e.g., 'London', 'New York', 'JFK'). If empty, uses the user's own city.
     """
     if not HAS_REQUESTS:
         return "Error: requests is not installed. Run: pip install requests"
 
+    location = location.strip() or _saved_city()
     log.info(f"Fetching weather for: {location if location else 'current location'}")
     try:
         session = _get_session()
+        try:
+            forecast = session.get(f"https://wttr.in/{quote_plus(location)}?format=j1", timeout=10)
+            forecast.raise_for_status()
+            return _forecast_text(forecast.json(), location)
+        except Exception as e:
+            log.info(f"No forecast ({e}); asking for the current weather only.")
+
         # Use a custom format for voice-friendly text: Location: Condition, Temp, Feels like
         # %l = location, %C = condition, %t = temp, %f = feels like
         fmt = "%l:+%C,+%t,+feels+like+%f"

@@ -15,11 +15,13 @@ Provides system-level automation capabilities:
 import os
 import subprocess
 import platform
+import webbrowser
 from datetime import datetime
 from pathlib import Path
 from typing import Optional, Any
 
 from core.logger import log, error_log
+from core.websites import WEBSITES
 
 # ─── Optional Dependencies ───────────────────────────────────────────────────
 try:
@@ -363,9 +365,18 @@ APP_ALIASES: dict[str, str] = {
     "steam":        "steam",
     "vlc":          "vlc",
     "media player": "wmplayer",
+    # "open my downloads": Windows' own names for the user's folders, wherever they were moved to
+    "downloads":    "shell:Downloads",
+    "downloads folder": "shell:Downloads",
+    "documents":    "shell:Personal",
+    "documents folder": "shell:Personal",
+    "desktop":      "shell:Desktop",
+    "desktop folder": "shell:Desktop",
+    "pictures":     "shell:My Pictures",
+    "pictures folder": "shell:My Pictures",
 }
 # Names that open a normal app without asking. Shells are excluded: they run arbitrary commands.
-SAFE_APP_NAMES = frozenset(k for k, v in APP_ALIASES.items() if v not in ("cmd", "powershell", "wt"))
+SAFE_APP_NAMES = frozenset(k for k, v in APP_ALIASES.items() if v not in ("cmd", "powershell", "wt")) | frozenset(WEBSITES)
 # Script / installer types and network paths are never launched by the assistant.
 _BLOCKED_LAUNCH_SUFFIXES = (".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".ps1",
                             ".psm1", ".hta", ".scr", ".msi", ".com", ".pif", ".reg", ".cpl", ".jar")
@@ -373,12 +384,15 @@ _BLOCKED_LAUNCH_SUFFIXES = (".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf
 
 def open_application(app_name: str) -> str:
     """
-    Launch a Windows application by name or executable path.
-    Supports common app names like 'notepad', 'chrome', 'calculator', 'explorer'.
+    Open an app ('notepad', 'chrome', 'calculator', 'spotify', 'explorer'), a folder ('downloads') or a well-known
+    website ('youtube', 'gmail', 'whatsapp') by its name. Always use this to open things, never a system command.
 
     Args:
-        app_name: Application name or full executable path.
+        app_name: Application or website name, or full executable path.
     """
+    site = WEBSITES.get(app_name.lower().strip())
+    if site:
+        return f"Opened {app_name} in the browser." if webbrowser.open(site) else f"Failed to open '{app_name}': no browser answered."
 
     resolved = APP_ALIASES.get(app_name.lower().strip(), app_name).strip()
 
@@ -580,7 +594,7 @@ def focus_window(title_keyword: str) -> str:
 
 def get_system_info() -> str:
     """
-    Return current system resource usage: CPU, RAM, disk, and process count.
+    Return the PC's battery level, CPU, RAM and disk use, and the apps using the most memory (why it is slow).
     """
     if not HAS_PSUTIL:
         return "Error: psutil is not installed. Run: pip install psutil"
@@ -591,16 +605,25 @@ def get_system_info() -> str:
         ram        = psutil.virtual_memory()
         disk       = psutil.disk_usage("/")
         net        = psutil.net_io_counters()
-        proc_count = len(list(psutil.process_iter()))
+        procs      = list(psutil.process_iter(["name", "memory_info"]))
+        by_app: dict = {}
+        for p in procs:
+            if p.info["memory_info"]:
+                by_app[p.info["name"]] = by_app.get(p.info["name"], 0) + p.info["memory_info"].rss
+        heaviest = ", ".join(f"{n} {m / 1e9:.1f} GB" for n, m in sorted(by_app.items(), key=lambda x: -x[1])[:3])
+        battery    = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
+        power      = f"{battery.percent:.0f}% ({'charging' if battery.power_plugged else 'on battery'})" if battery else "no battery found"
 
         info = f"""System Status Report
 {'─'*40}
+Battery:       {power}
 CPU Usage:     {cpu_pct}%  ({cpu_count} cores)
 RAM:           {ram.percent}% used  ({ram.used / 1e9:.1f} GB / {ram.total / 1e9:.1f} GB)
 Disk (C:):     {disk.percent}% used  ({disk.used / 1e9:.1f} GB / {disk.total / 1e9:.1f} GB)
 Network In:    {net.bytes_recv / 1e6:.1f} MB received
 Network Out:   {net.bytes_sent / 1e6:.1f} MB sent
-Processes:     {proc_count} running
+Processes:     {len(procs)} running
+Most memory:   {heaviest}
 Platform:      {platform.system()} {platform.release()}
 """
         return info.strip()

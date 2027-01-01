@@ -295,7 +295,7 @@ class Brain:
     # Tool categories offered to free-form chat. Everything goes through the ToolRouter wrapper,
     # so the security policy, confirmations, verification and audit log always apply.
     CHAT_TOOL_CATEGORIES = ["web", "system", "file", "browser", "everyday"]
-    CHAT_EXTRA_TOOLS = {"get_system_info", "take_screenshot", "analyze_screen", "list_open_windows"}
+    CHAT_EXTRA_TOOLS = {"open_application", "get_system_info", "take_screenshot", "analyze_screen", "list_open_windows"}
 
     def _chat_tool_callables(self) -> list:
         """The one tool list used by every chat session (startup, model switch and reset)."""

@@ -2,6 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Dark scroll bars and form controls */
+:root {
+  color-scheme: dark;
+}
+
 @layer utilities {
   .glass-panel {
     @apply bg-jarvis-card backdrop-blur-xl border border-jarvis-border shadow-2xl;

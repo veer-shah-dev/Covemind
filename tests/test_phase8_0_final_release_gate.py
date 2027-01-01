@@ -151,7 +151,7 @@ def test_consumer_documentation_and_launchers_exist():
     user_guide = root / "USER_GUIDE.md"
     assert user_guide.exists(), "USER_GUIDE.md must exist"
     content_ug = user_guide.read_text(encoding="utf-8")
-    assert "Everyday Mode" in content_ug
+    assert "Simple view" in content_ug
     assert "1-Click Daily Routines" in content_ug
     assert "Ctrl + Shift + J" in content_ug
     assert len(content_ug) > 1000

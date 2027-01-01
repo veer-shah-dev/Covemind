@@ -18,7 +18,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@v5
         with:
-          python-version: "3.10"
+          python-version: "3.12"
 
       - name: Install Python dependencies (locked)
         run: uv sync --frozen --extra packaging --extra voice

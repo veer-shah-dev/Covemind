@@ -44,7 +44,8 @@ def test_provider_failure_message_names_the_real_cause():
     from core.brain.reasoning_engine import ReasoningEngine
     engine = ReasoningEngine(api_key="")
     engine.groq_key = engine.openai_key = engine.ollama_host = None
-    assert "No AI provider is set up" in engine._fallback_generate("hi")
+    said = engine._fallback_generate("hi")
+    assert "is not set up" in said and "Nothing was changed" in said
 
     engine.groq_key = "g"
     engine._breakers["groq"].record_failure("rate_limit")

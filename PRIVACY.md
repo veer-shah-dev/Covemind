@@ -1,6 +1,6 @@
 # Covemind Privacy Policy
 
-_Last updated: 2026-11-19 · Applies to the Covemind desktop app (beta)._
+_Last updated: 2027-01-01 · Applies to the Covemind desktop app (beta)._
 
 Covemind is designed to keep your information on your own computer. This page explains exactly what
 is stored, what leaves your PC, and how to delete it.
@@ -23,8 +23,19 @@ server of ours involved.
 
 1. **Your messages go to the AI provider you choose** (Google Gemini, Groq or OpenAI), together
    with relevant memories and recent conversation needed to answer, and descriptions of the tools
-   Covemind can use. Those providers process it under their own privacy policies and terms. If you
-   use **Local AI (Ollama)**, nothing is sent anywhere.
+   Covemind can use. Everyday commands that Covemind understands by itself (such as "remind me in
+   20 minutes to call Mom") are not sent for an answer, but they are part of the recent conversation
+   that goes along with a later message. Adding an AI is optional; without one, nothing is sent to an
+   AI provider. With **Local AI (Ollama)**, the AI runs on your PC. What the providers say they do
+   with your messages (checked January 2027; their pages have the current rules):
+   - **Google Gemini, free plan:** Google may use your messages and the answers to improve its
+     products, and people may read some of them. Google says these are first disconnected from your
+     account and key, and asks you not to send sensitive, confidential or personal information. Users
+     must be 18 or older. [Google's terms](https://ai.google.dev/gemini-api/terms)
+   - **Groq:** does not train AI on your messages; may keep some for up to 30 days to fix problems or
+     stop misuse. [Groq: your data](https://console.groq.com/docs/your-data)
+   - **OpenAI:** does not train AI on your messages unless you allow it; may keep them for up to
+     30 days to check for misuse. [OpenAI: your data](https://developers.openai.com/api/docs/guides/your-data)
 2. **Web tools** (search, reading pages, weather, news) contact the websites involved, like a
    browser would.
 3. **Voice**: the default Windows voice works offline. The optional Microsoft Edge voice sends

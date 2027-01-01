@@ -9,7 +9,11 @@ export const PROVIDERS = [
     name: 'Google Gemini',
     blurb: 'Recommended. Free tier available, strong at tools and long conversations.',
     keyUrl: 'https://aistudio.google.com/apikey',
-    placeholder: 'AIza...',
+    placeholder: 'AQ...',
+    keyStart: /^(AQ\.|AIza)/,
+    steps: ['Press “Get a key” and sign in with your Google account.', 'Press “Create API key”, then the copy button.', 'Paste it here and press “Save key”.'],
+    // Google's Gemini API terms, checked January 2027 (links in PRIVACY.md).
+    data: 'On the free plan, Google may use what you type and the answers to improve its products, and people may read some of it (not linked to your account). Don’t share anything private or secret. Google requires users to be 18 or older.',
   },
   {
     id: 'groq',
@@ -18,6 +22,9 @@ export const PROVIDERS = [
     blurb: 'Very fast responses. Free tier available.',
     keyUrl: 'https://console.groq.com/keys',
     placeholder: 'gsk_...',
+    keyStart: /^gsk_/,
+    steps: ['Press “Get a key” and sign in or create an account.', 'Press “Create API Key”, give it any name and copy it. It is shown only once.', 'Paste it here and press “Save key”.'],
+    data: 'Groq says it does not train AI on your messages. It may keep some for up to 30 days to fix problems or stop misuse.',
   },
   {
     id: 'openai',
@@ -26,6 +33,9 @@ export const PROVIDERS = [
     blurb: 'Paid. Used as an extra fallback when configured.',
     keyUrl: 'https://platform.openai.com/api-keys',
     placeholder: 'sk-...',
+    keyStart: /^sk-/,
+    steps: ['Press “Get a key” and sign in. OpenAI needs paid credit on your account.', 'Create a secret key and copy it. It is shown only once.', 'Paste it here and press “Save key”.'],
+    data: 'OpenAI says it does not train AI on these messages unless you allow it. It may keep them for up to 30 days to check for misuse.',
   },
   {
     id: 'ollama',
@@ -33,6 +43,7 @@ export const PROVIDERS = [
     name: 'Local AI (Ollama)',
     blurb: 'Private and offline. Runs on your PC; needs a reasonably powerful computer.',
     keyUrl: 'https://ollama.com/download',
+    data: 'The AI runs on this PC, so your messages are not sent to an AI company.',
   },
 ]
 
@@ -62,12 +73,17 @@ export default function ProviderSetup({ token, providerId, configured, onSaved, 
   }, [provider.id, token])
 
   const test = async () => {
+    const owner = PROVIDERS.find((p) => p.keyStart?.test(key.trim()))
+    if (owner && owner.id !== provider.id) {
+      setState({ kind: 'error', message: `This looks like a ${owner.name} key. Choose ${owner.name} above and paste it there.` })
+      return false
+    }
     setState({ kind: 'busy', message: 'Checking…' })
     try {
       const res = await api('/settings/test-provider', {
         method: 'POST',
         token,
-        body: { provider: provider.id, api_key: key || undefined },
+        body: { provider: provider.id, api_key: key.trim() || undefined },
       })
       setState(res.ok ? { kind: 'ok', message: 'Key works.' } : { kind: 'error', message: res.message || 'Key rejected.' })
       return res.ok
@@ -107,6 +123,9 @@ export default function ProviderSetup({ token, providerId, configured, onSaved, 
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs text-gray-300">{provider.blurb}</p>
+      <p className="text-xs text-amber-200/90">
+        <b>Your data:</b> {provider.data}
+      </p>
 
       {provider.id === 'ollama' ? (
         <div className="rounded-xl bg-white/5 border border-white/5 p-3 text-xs text-gray-200">
@@ -128,8 +147,13 @@ export default function ProviderSetup({ token, providerId, configured, onSaved, 
         </div>
       ) : (
         <>
+          <ol className="list-decimal pl-4 text-xs text-gray-300 flex flex-col gap-1">
+            {provider.steps.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ol>
           <div className="flex items-center justify-between">
-            <label className="text-[11px] text-gray-400 uppercase tracking-wider font-mono">
+            <label htmlFor="provider-key" className="text-[11px] text-gray-400 uppercase tracking-wider font-mono">
               {provider.name} API key {configured ? '(already set — paste to replace)' : ''}
             </label>
             <button className="text-[11px] text-cyan-300 flex items-center gap-1" onClick={() => openExternal(provider.keyUrl)}>
@@ -137,6 +161,7 @@ export default function ProviderSetup({ token, providerId, configured, onSaved, 
             </button>
           </div>
           <input
+            id="provider-key"
             type="password"
             autoComplete="off"
             placeholder={provider.placeholder}
@@ -149,6 +174,7 @@ export default function ProviderSetup({ token, providerId, configured, onSaved, 
 
       <div className="flex items-center justify-between gap-3">
         <span
+          role="status"
           className={`text-[11px] flex items-center gap-1 ${
             state.kind === 'ok' ? 'text-emerald-400' : state.kind === 'error' ? 'text-amber-300' : 'text-gray-500'
           }`}
@@ -171,7 +197,7 @@ export default function ProviderSetup({ token, providerId, configured, onSaved, 
           <button
             onClick={save}
             disabled={state.kind === 'busy' || (provider.id === 'ollama' && !(ollama?.running && (ollama?.models || []).some((m) => !/embed/i.test(m))))}
-            className="px-4 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 text-xs font-semibold disabled:opacity-40"
+            className="px-4 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 text-xs font-semibold whitespace-nowrap disabled:opacity-40"
           >
             {provider.id === 'ollama' ? 'Use local AI' : 'Save key'}
           </button>

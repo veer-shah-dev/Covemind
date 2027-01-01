@@ -11,6 +11,7 @@ import re
 import time
 from typing import Optional, Dict, Any, Tuple
 from core.logger import log
+from core.websites import WEBSITES
 
 
 class IntentClassifier:
@@ -20,28 +21,11 @@ class IntentClassifier:
     """
 
     # ─── URL Shortcuts ────────────────────────────────────────────────────────
-    _URL_SHORTCUTS: Dict[str, str] = {
-        "youtube":      "https://www.youtube.com",
-        "google":       "https://www.google.com",
-        "gmail":        "https://mail.google.com",
-        "github":       "https://github.com",
-        "whatsapp":     "https://web.whatsapp.com",
-        "twitter":      "https://twitter.com",
-        "x":            "https://x.com",
-        "reddit":       "https://www.reddit.com",
-        "instagram":    "https://www.instagram.com",
-        "facebook":     "https://www.facebook.com",
-        "linkedin":     "https://www.linkedin.com",
-        "amazon":       "https://www.amazon.com",
-        "netflix":      "https://www.netflix.com",
-        "chatgpt":      "https://chat.openai.com",
-        "stackoverflow": "https://stackoverflow.com",
-        "stack overflow": "https://stackoverflow.com",
-    }
+    _URL_SHORTCUTS: Dict[str, str] = WEBSITES
 
     # ─── Filler words that STT often adds ─────────────────────────────────────
     _FILLER_WORDS = [
-        "please", "can you", "could you", "would you", "will you",
+        "please", "kindly", "can you", "could you", "would you", "will you",
         "hey", "yo", "just", "go ahead and", "go and",
         "the", "a", "an", "my", "for me", "now",
         "jarvis", "hey jarvis", "covemind", "hey covemind",
@@ -192,15 +176,18 @@ class IntentClassifier:
 
     def _strip_fillers(self, text: str) -> str:
         """Remove common filler words that STT engines add."""
-        result = text.lower().strip()
+        result = re.sub(r"\s+", " ", text.lower()).strip()
 
         # Remove trailing punctuation
         result = re.sub(r'[.!?]+$', '', result).strip()
 
-        # Remove leading fillers
-        for filler in sorted(self._FILLER_WORDS, key=len, reverse=True):
-            pattern = re.compile(r'^' + re.escape(filler) + r'\s+', re.IGNORECASE)
-            result = pattern.sub('', result).strip()
+        # Remove leading fillers, again until none is left ("please can you ...")
+        before = None
+        while before != result:
+            before = result
+            for filler in sorted(self._FILLER_WORDS, key=len, reverse=True):
+                pattern = re.compile(r'^' + re.escape(filler) + r'[\s,]+', re.IGNORECASE)
+                result = pattern.sub('', result).strip()
 
         # Remove trailing fillers
         for filler in ["please", "for me", "right now", "now"]:
@@ -221,12 +208,18 @@ class IntentClassifier:
         # Remove trailing filler that might have survived
         target = re.sub(r'\s+(please|for me|now)$', '', target, flags=re.IGNORECASE).strip()
 
-        # Check URL shortcuts
-        for shortcut, url in self._URL_SHORTCUTS.items():
-            if target == shortcut or target == f"the {shortcut}" or target == f"my {shortcut}":
-                return "_open_url_local", {"url": url}
+        # Check URL shortcuts. Speech-to-text writes "what's app" and "you tube", so spaces and
+        # apostrophes don't count.
+        squashed = re.sub(r"[\s'’‘`-]", "", re.sub(r"^(?:the|my)\s+", "", target))
+        if squashed in self._URL_SHORTCUTS:
+            return "_open_url_local", {"url": self._URL_SHORTCUTS[squashed]}
 
         # If it looks like a URL
+        link = re.search(r"https?://\S+", match.group(1))
+        if link:
+            return "_open_url_local", {"url": link.group(0)}
+        if " " in target and target.endswith((".com", ".org", ".io", ".net", ".edu")):
+            return None
         if target.startswith(("http://", "https://", "www.")) or target.endswith((".com", ".org", ".io", ".net", ".edu")):
             url = target if target.startswith("http") else f"https://{target}"
             return "_open_url_local", {"url": url}

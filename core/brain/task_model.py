@@ -22,6 +22,10 @@ current_execution_context: contextvars.ContextVar[Optional['ExecutionContext']] 
 current_turn_security: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar('current_turn_security', default=None)
 
 
+# What tools really did while the AI answers one message, in plain words; None outside an AI answer.
+turn_actions: contextvars.ContextVar[Optional[list]] = contextvars.ContextVar('turn_actions', default=None)
+
+
 def new_turn_security_state() -> dict:
     return {"untrusted_content_seen": False, "untrusted_sources": []}
 
@@ -229,7 +233,7 @@ def validate_plan(
     step_ids = set()
     step_order = []
     task_map = {}
-    valid_capabilities = {"general", "file", "web", "system", "browser", "desktop", "reasoning", "automation", "everyday"}
+    valid_capabilities = {"general", "file", "web", "system", "browser", "desktop", "reasoning", "automation", "everyday", "clarify"}
 
     for step in plan:
         if not step.step_id:

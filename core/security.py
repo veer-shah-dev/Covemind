@@ -168,16 +168,20 @@ def mask_sensitive_data(data: Any) -> Any:
         # Mask obvious token / api key patterns
         if len(data) > 30 and any(prefix in data for prefix in ("sk-", "gsk_", "AIza", "eyJh")):
             return "[MASKED_TOKEN]"
+        if _GOOGLE_AUTH_KEY.search(data):
+            return "[MASKED_TOKEN]"
     return data
 
 
 # ─── Secret redaction for free text (memory, conversation history) ───────────
 import re as _re
 
+_GOOGLE_AUTH_KEY = _re.compile(r"\bAQ\.[0-9A-Za-z_\-]{20,}")  # Google's newer keys; plain "AQ." is also in "FAQ."
 _SECRET_TOKEN_PATTERNS = [
     _re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_\-]{16,}"),           # OpenAI / Stripe style keys
     _re.compile(r"\bgsk_[A-Za-z0-9]{20,}"),                        # Groq
     _re.compile(r"\bAIza[0-9A-Za-z_\-]{30,}"),                     # Google API keys
+    _GOOGLE_AUTH_KEY,
     _re.compile(r"\b(?:ghp|gho|ghu|ghs|github_pat)_[A-Za-z0-9_]{20,}"),  # GitHub tokens
     _re.compile(r"\bxox[abprs]-[A-Za-z0-9\-]{10,}"),               # Slack tokens
     _re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{5,}"),  # JWTs

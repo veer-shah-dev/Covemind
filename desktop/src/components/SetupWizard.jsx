@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Wand2, ChevronRight, CheckCircle2, AlertCircle, RefreshCw, ShieldCheck } from 'lucide-react'
 import { api } from '../api'
+import useAutostart from '../useAutostart'
 import ProviderSetup, { PROVIDERS } from './ProviderSetup'
 
-const STEPS = ['About you', 'Choose your AI', 'Privacy & permissions', 'Ready check']
+const STEPS = ['About you', 'Add AI (optional)', 'Privacy & permissions', 'Ready check']
 
-/** First-run setup: name, AI provider (with key test), privacy summary, readiness check. */
+/** First-run setup: name, optional AI provider (with key test), privacy summary, readiness check. */
 export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceReplyEnabled, onVoiceReplyChange }) {
   const [step, setStep] = useState(0)
   const [userName, setUserName] = useState('')
@@ -16,6 +17,7 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
   const [diagnostics, setDiagnostics] = useState(null)
   const [loadingDiag, setLoadingDiag] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [autostart, setAutostart] = useAutostart(isOpen)
 
   const refreshSettings = () =>
     api('/settings', { token })
@@ -65,7 +67,7 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
-        className="w-full max-w-xl bg-zinc-950/90 border border-cyan-500/30 rounded-3xl p-8 text-white flex flex-col gap-6"
+        className="w-full max-w-xl max-h-full bg-zinc-950/90 border border-cyan-500/30 rounded-3xl p-6 text-white flex flex-col gap-4"
         role="dialog"
         aria-label="Covemind setup"
       >
@@ -89,6 +91,8 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
           </div>
         </div>
 
+        {/* On a small screen only this part scrolls: Next and Finish must stay in view. */}
+        <div key={step} className="min-h-0 overflow-y-auto">
         {step === 0 && (
           <div className="flex flex-col gap-4">
             <p className="text-xs text-gray-300">What should Covemind call you, and where are you? (Used for greetings, weather and briefings.)</p>
@@ -110,12 +114,12 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
         )}
 
         {step === 1 && (
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-3">
             <p className="text-xs text-gray-300">
-              Covemind needs an AI model to think. Pick one — you can add more later in Settings.
-              {anyCloudKey ? ' A key is already configured, so you can also skip this step.' : ''}
+              Reminders, to-dos, weather, files and opening apps work without AI. Add one to chat and to use Hinglish.
+              {anyCloudKey ? ' A key is already saved.' : ' Or press Next and do it later.'}
             </p>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-4 gap-2">
               {PROVIDERS.map((p) => (
                 <button
                   key={p.id}
@@ -152,7 +156,7 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
             <div className="flex items-start gap-2">
               <ShieldCheck size={16} className="text-emerald-400 shrink-0 mt-0.5" />
               <p>
-                <b>What is sent to the AI provider:</b> your messages and the relevant memories needed to answer them. Nothing is sent to us — there is no telemetry unless you turn on crash reports in Settings.
+                <b>What is sent to the AI you choose:</b> messages that need the AI, recent chat and the memories needed to answer them. Without AI, none of this is sent. Nothing is sent to us — there is no telemetry unless you turn on crash reports in Settings.
               </p>
             </div>
             <div className="flex items-start gap-2">
@@ -165,6 +169,12 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
               <input type="checkbox" checked={voiceReplyEnabled} onChange={(e) => onVoiceReplyChange(e.target.checked)} />
               Speak replies out loud
             </label>
+            {autostart !== null && (
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={autostart} onChange={(e) => setAutostart(e.target.checked)} />
+                Start with Windows, so reminders still ring after a restart
+              </label>
+            )}
           </div>
         )}
 
@@ -178,25 +188,21 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
             </div>
             {diagnostics ? (
               [
-                { key: 'llm', label: 'AI model', ready: diagnostics.llm_ready, optional: false },
-                { key: 'stt', label: 'Microphone & speech recognition', ready: diagnostics.voice_stt_ready, optional: true },
-                { key: 'tts', label: 'Spoken replies', ready: diagnostics.voice_tts_ready, optional: true },
-                { key: 'browser', label: 'Browser automation', ready: diagnostics.browser_ready, optional: true },
-                { key: 'ocr', label: 'Reading text on screen', ready: diagnostics.ocr_ready, optional: true },
+                { key: 'llm', label: 'AI for chat and Hinglish', ready: diagnostics.llm_ready },
+                { key: 'stt', label: 'Microphone & speech recognition', ready: diagnostics.voice_stt_ready },
+                { key: 'tts', label: 'Spoken replies', ready: diagnostics.voice_tts_ready },
+                { key: 'browser', label: 'Browser automation', ready: diagnostics.browser_ready },
+                { key: 'ocr', label: 'Reading text on screen', ready: diagnostics.ocr_ready },
               ].map((item) => (
                 <div key={item.key} className="flex items-center justify-between p-3 rounded-xl bg-white/5 border border-white/5">
                   <span className="text-xs text-gray-200">{item.label}</span>
                   <span
                     className={`text-[11px] font-mono px-2 py-0.5 rounded-full flex items-center gap-1 ${
-                      item.ready
-                        ? 'bg-emerald-500/20 text-emerald-400'
-                        : item.optional
-                        ? 'bg-white/5 text-gray-400'
-                        : 'bg-amber-500/20 text-amber-300'
+                      item.ready ? 'bg-emerald-500/20 text-emerald-400' : 'bg-white/5 text-gray-400'
                     }`}
                   >
                     {item.ready ? <CheckCircle2 size={12} /> : <AlertCircle size={12} />}
-                    {item.ready ? 'Ready' : item.optional ? 'Optional' : 'Needs setup'}
+                    {item.ready ? 'Ready' : 'Optional'}
                   </span>
                 </div>
               ))
@@ -205,6 +211,8 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
             )}
           </div>
         )}
+
+        </div>
 
         <div className="flex justify-between items-center">
           <button onClick={() => (step === 0 ? onClose() : setStep(step - 1))} className="text-xs text-gray-400 hover:text-white">
@@ -218,18 +226,13 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
               Next <ChevronRight size={14} />
             </button>
           ) : (
-            <div className="flex items-center gap-3">
-              {diagnostics && !diagnostics.llm_ready && (
-                <span className="text-[11px] text-amber-300">Add an AI provider first (go Back): Covemind needs one to answer you.</span>
-              )}
-              <button
-                onClick={finish}
-                disabled={saving || !diagnostics?.llm_ready}
-                className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-semibold text-xs disabled:opacity-40"
-              >
-                {saving ? 'Saving…' : 'Finish setup'}
-              </button>
-            </div>
+            <button
+              onClick={finish}
+              disabled={saving}
+              className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-semibold text-xs disabled:opacity-40"
+            >
+              {saving ? 'Saving…' : 'Finish setup'}
+            </button>
           )}
         </div>
       </motion.div>

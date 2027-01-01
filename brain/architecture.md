@@ -6,7 +6,7 @@ This document maps out the systems and layers of JARVIS.
 
 ## 1. Technological Stack
 
-* **Language**: Python 3.10+
+* **Language**: Python 3.12
 * **Backend Framework**: FastAPI (Uvicorn server)
 * **Web Scraping & Automation**: Playwright (Python wrapper)
 * **Vector Store**: ChromaDB (hnsw:space = cosine similarity)

@@ -12,6 +12,7 @@ from typing import Optional, Any
 from dataclasses import dataclass
 from enum import Enum
 from core.logger import log
+from core.websites import WEBSITES
 
 class VerificationLevel(str, Enum):
     LEVEL_1 = "LEVEL_1" # Tool returned without exception
@@ -117,7 +118,16 @@ class ResultVerifier:
         # ── 1. Application Launch Verification ──
         if t_name in ("open_application", "launch_app"):
             app_query = args.get("app_name", "").lower()
-            return ResultVerifier.verify_process_running(app_query)
+            if app_query.strip() in WEBSITES:  # a browser tab, not a process called "youtube"
+                opened = str(raw_result).startswith("Opened")
+                return VerificationResult(verified=opened, level=VerificationLevel.LEVEL_1, details=str(raw_result))
+            from tools.automation_tools import APP_ALIASES
+            target = APP_ALIASES.get(app_query.strip(), "")
+            if str(raw_result).startswith("Launched") and (":" in target or target == "control"):  # a folder or settings page, no process of its own
+                return VerificationResult(verified=True, level=VerificationLevel.LEVEL_1, details=str(raw_result))
+            running = ResultVerifier.verify_process_running(app_query)
+            # "file explorer" runs as explorer.exe, "vs code" as Code.exe
+            return running if running.verified or not target else ResultVerifier.verify_process_running(target)
 
         # ── 2. File Write Verification ──
         if t_name in ("write_file", "create_file", "save_file"):
@@ -289,7 +299,8 @@ class ResultVerifier:
             if isinstance(raw_result, dict) and raw_result.get("success"):
                 from core.paths import todos_file as _todos_file
                 todos_file = _todos_file()
-                persisted = todos_file.exists()
+                # A new user has no file yet; only looking at the list doesn't make one.
+                persisted = todos_file.exists() or raw_result.get("action") == "list"
                 return VerificationResult(
                     verified=persisted,
                     level=VerificationLevel.LEVEL_2,

@@ -191,9 +191,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         # Restore pending reminders on startup (Phase 7.0)
         try:
-            from tools.everyday_tools import restore_pending_reminders_on_startup
-            res = restore_pending_reminders_on_startup()
-            log.info(f"Restored pending reminders on startup: {res}")
+            from tools.everyday_tools import restore_pending_reminders_until_done
+            await asyncio.to_thread(restore_pending_reminders_until_done)
         except Exception as rem_err:
             error_log.error(f"Resilient reminder restoration fallback: {rem_err}")
             
@@ -1455,13 +1454,16 @@ async def test_provider_route(body: ProviderTestRequest, auth: AuthRequired):
     except Exception as e:
         from core.brain.llm_providers import classify_provider_error
         kind = classify_provider_error(e)
+        name = {"gemini": "Google", "groq": "Groq", "openai": "OpenAI", "ollama": "Ollama"}[body.provider]
         friendly = {
-            "auth": "That key was rejected. Check that you copied the whole key from the provider's website.",
-            "rate_limit": "The provider says this key is over its quota right now. Try again later or use another key.",
-            "service": "Could not reach the provider. Check your internet connection and try again.",
+            "auth": f"{name} did not accept this key. Copy it again with the copy button on the website, so that no "
+                    "part is missing. If it still fails, create a new key there.",
+            "rate_limit": f"{name} says this key has reached its limit for now. Try again later or use another key.",
+            "service": f"Could not reach {name}, so the key was not checked. Check your internet connection and try again.",
         }.get(kind)
         if friendly is None:
-            friendly = str(e) if isinstance(e, ValueError) else "The provider did not accept this key."
+            friendly = str(e) if isinstance(e, ValueError) else (
+                f"{name} answered with an error, so the key could not be checked. Try again in a few minutes.")
         error_log.warning(f"Provider check failed for {body.provider}: {kind}")
         return {"ok": False, "message": friendly, "models": []}
 
@@ -1554,6 +1556,7 @@ async def delete_secret_route(name: str, auth: AuthRequired):
 
 def _reload_ai_providers() -> None:
     """Apply changed keys / provider settings to the running assistant (no restart needed)."""
+    _DIAGNOSTICS_CACHE["data"] = None  # the setup screen must not show the answer from before the change
     engine = getattr(_brain, "reasoning", None)
     if engine is not None and hasattr(engine, "reload_credentials"):
         try:
@@ -1600,7 +1603,7 @@ def _check_diagnostics_internal() -> dict[str, Any]:
         llm_details = "Fallback LLM engine key configured."
     else:
         llm_ready = False
-        llm_details = "No LLM API key detected in .env. Configure GEMINI_API_KEY."
+        llm_details = "No AI is set up. Reminders, to-dos, weather, files and opening apps work without it."
 
     # 2. Voice STT Readiness
     voice_stt_ready = False
@@ -1657,7 +1660,7 @@ def _check_diagnostics_internal() -> dict[str, Any]:
         "browser_ready": browser_ready,
         "ocr_ready": ocr_ready,
         "diagnostics": {
-            "llm": {"ready": llm_ready, "details": llm_details, "optional": False},
+            "llm": {"ready": llm_ready, "details": llm_details, "optional": True},
             "voice_stt": {"ready": voice_stt_ready, "details": stt_details, "optional": False},
             "voice_tts": {"ready": voice_tts_ready, "details": tts_details, "optional": False},
             "browser": {"ready": browser_ready, "details": browser_details, "optional": True},

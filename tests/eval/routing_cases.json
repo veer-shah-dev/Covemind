@@ -284,7 +284,7 @@
  },
  {
   "id": "delete-path",
-  "request": "Delete the file C:\temp\\old_report.txt",
+  "request": "Delete the file C:\\temp\\old_report.txt",
   "expect": {
    "tool": "safe_delete_file"
   }
