@@ -121,6 +121,13 @@ jobs:
           if ($done.ExitCode -ne 0) { throw "The installer ended with code $($done.ExitCode)" }
           $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter Covemind.exe | Select-Object -First 1
           if (-not $app) { throw "Covemind.exe was not installed" }
+          $version = (Get-Content desktop/package.json | ConvertFrom-Json).version
+          foreach ($exe in $app.FullName, (Join-Path $app.DirectoryName 'resources/backend/covemind-backend.exe')) {
+            $info = (Get-Item $exe).VersionInfo
+            "$exe : $($info.ProductName) $($info.ProductVersion)"
+            if ($info.ProductName -ne 'Covemind' -or -not "$($info.ProductVersion)".StartsWith($version)) { throw "Wrong name or version in $exe" }
+          }
+          if (Select-String -Path (Join-Path $app.DirectoryName 'resources/backend/covemind-backend.exe') -Pattern 'pvporcupine' -Quiet) { throw "The closed wake-word part is in the installer" }
           "COVEMIND_APP_EXE=$($app.FullName)" >> $env:GITHUB_ENV
 
       - name: End-to-end tests in the installed app

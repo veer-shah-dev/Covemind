@@ -64,6 +64,29 @@ def test_the_weather_is_for_the_city_that_was_named(text, city):
     assert _plan(text)[0].input_variables == {"location": city}
 
 
+@pytest.mark.parametrize("text,city", [
+    ("will it rain tomorrow?", ""), ("is it going to rain in surat tomorrow", "surat"), ("do i need an umbrella today", ""),
+    ("should i take my umbrella", ""), ("is it raining in new york now", "new york"), ("will it rain in the evening", ""),
+])
+def test_rain_questions_get_the_forecast(text, city):
+    step = _plan(text)[0]
+    assert (step.tool_name, step.input_variables) == ("get_weather", {"location": city})
+
+
+@pytest.mark.parametrize("text", [
+    "will it rain money", "will it rain next month", "why is it raining", "will it rain tomorrow and remind me to take an umbrella",
+    "should i take an umbrella to college", "will it rain in surat or mumbai", "if it rains tomorrow remind me", "will it rain on my wedding",
+])
+def test_other_talk_about_rain_is_left_to_the_ai(text):
+    assert _plan(text)[0].tool_name != "get_weather"
+
+
+@pytest.mark.parametrize("text", ["show todo list", "show me the to-do list", "check my todos", "show to do list"])
+def test_the_todo_list_opens_without_the_word_my(text):
+    step = _plan(text)[0]
+    assert (step.tool_name, step.input_variables["action"]) == ("manage_personal_notes_and_todos", "list")
+
+
 @pytest.mark.parametrize("text,title", [
     ("please add buy milk to my todo list", "buy milk"), ("put buy milk on my todo list", "buy milk"), ("add buy milk to todo", "buy milk"),
     ("make a new todo buy milk", "buy milk"), ("add to my to-do list: buy milk", "buy milk"), ("add a todo to call mom", "call mom"),
