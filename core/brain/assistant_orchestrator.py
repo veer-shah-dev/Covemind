@@ -27,6 +27,8 @@ from core.brain.verifier import ResultVerifier, VerificationLevel
 from core.brain.context_tracker import ContextTracker
 from core.brain.memory_policy import MemoryPolicy, MemoryTier
 from core.brain.task_store import task_store
+from core import reminder_time
+from core.brain.intent_classifier import IntentClassifier
 
 
 def parse_structured_json_array(text: str) -> Optional[list[dict]]:
@@ -98,6 +100,7 @@ class AssistantOrchestrator:
     """
 
     MAX_EXECUTION_HISTORY = 200
+    PENDING_REMINDER_SECONDS = 300  # how long "When should I remind you?" waits for its answer
 
     def __init__(self, brain=None, tool_router=None, memory_manager=None, reasoning_engine=None):
         self.brain = brain
@@ -106,11 +109,14 @@ class AssistantOrchestrator:
         self.reasoning = reasoning_engine or (brain.reasoning if brain else None)
         
         self.context_tracker = ContextTracker()
+        self._intents = IntentClassifier()
         self._active_tasks: dict[str, AssistantTask] = {}          # keyed by task_id
         self._session_active_tasks: dict[str, AssistantTask] = {}  # keyed by session_id
         self._request_active_tasks: dict[str, AssistantTask] = {}  # keyed by request_id
         self._fallback_active_task: Optional[AssistantTask] = None
         self._execution_history: list[AssistantTask] = []
+        # Reminders waiting for a time, keyed by session: (what we understood, expiry)
+        self._pending_reminders: dict[str, tuple[reminder_time.Parsed, float]] = {}
 
         log.info("AssistantOrchestrator online (Phase 3.5 Hardened).")
 
@@ -237,6 +243,8 @@ class AssistantOrchestrator:
             raw_text = user_input.strip()
 
             # ── 1. CANCELLATION CHECK ──
+            if self._drop_pending_reminder(raw_text):
+                return "Okay, I won't set that reminder."
             if self.context_tracker.is_cancellation(raw_text):
                 active = self.active_task
                 if active and active.status in (
@@ -302,7 +310,6 @@ class AssistantOrchestrator:
                 local_match = self.brain.intent_classifier.classify(raw_text)
                 if local_match:
                     tool_name, tool_args = local_match
-                    from core.brain.intent_classifier import IntentClassifier
                     local_result = IntentClassifier.execute_local(tool_name, tool_args)
                     if local_result is not None:
                         task.intent = "query"
@@ -319,6 +326,9 @@ class AssistantOrchestrator:
             # ── 5. PLAN & VALIDATE ──
             task.transition_to(TaskStatus.PLANNING)
             plan_steps = self._create_plan(resolved_input, intent_type)
+            if any(s.tool_name == "create_reminder_or_timer" for s in plan_steps):
+                # Not while planning: process_stream() plans once more before calling us.
+                self._pending_reminders.pop(self._session_key(), None)
             
             # Enforce Plan Validation
             available_tool_names = list(self.tool_router._registry.keys()) if self.tool_router else None
@@ -405,6 +415,9 @@ class AssistantOrchestrator:
                 effective_interrupt = context.cancellation_token
 
             # 1. Cancellation check
+            if self._drop_pending_reminder(raw_text):
+                yield "Okay, I won't set that reminder."
+                return
             if self.context_tracker.is_cancellation(raw_text) or (effective_interrupt and effective_interrupt.is_set()):
                 active = self.active_task
                 if active and active.status in (
@@ -446,7 +459,6 @@ class AssistantOrchestrator:
                 local_match = self.brain.intent_classifier.classify(raw_text)
                 if local_match:
                     tool_name, tool_args = local_match
-                    from core.brain.intent_classifier import IntentClassifier
                     local_result = IntentClassifier.execute_local(tool_name, tool_args)
                     if local_result is not None:
                         yield str(local_result)
@@ -475,7 +487,7 @@ class AssistantOrchestrator:
             # If it's a conversational chat without multi-step tools, stream tokens directly
             # Planning may call the LLM (blocking HTTP): run it in a worker thread.
             plan_steps = await asyncio.to_thread(self._create_plan, raw_text, "chat")
-            is_multi_step_tool = any(s.tool_name for s in plan_steps)
+            is_multi_step_tool = any(s.tool_name or s.capability == "clarify" for s in plan_steps)
 
             if not is_multi_step_tool:
                 task.transition_to(TaskStatus.EXECUTING)
@@ -689,20 +701,85 @@ JSON:"""
             dependencies=[],
         )
 
+    @staticmethod
+    def _clarify_step(question: str) -> TaskStep:
+        """Ask the user something, word for word, instead of guessing."""
+        return TaskStep(step_id="step_1", description=question, capability="clarify", dependencies=[])
+
+    # ─── Reminders ────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _session_key() -> str:
+        from core.brain.task_model import current_execution_context
+        return getattr(current_execution_context.get(), "session_id", None) or "local"
+
+    def _pending_reminder(self) -> Optional[reminder_time.Parsed]:
+        now = time.monotonic()
+        self._pending_reminders = {k: v for k, v in self._pending_reminders.items() if v[1] > now}
+        return self._pending_reminders.get(self._session_key(), (None, 0))[0]
+
+    def _drop_pending_reminder(self, text: str) -> bool:
+        """True when `text` calls off a reminder we were asking about."""
+        if self._pending_reminder() is None:
+            return False
+        if not (self.context_tracker.is_cancellation(text)
+                or re.match(r"^\s*(?:no|no thanks?|no thank you|leave it|forget it|cancel (?:it|(?:the|that|this) reminder))[\s.!]*$", text, re.I)):
+            return False
+        self._pending_reminders.pop(self._session_key(), None)
+        return True
+
+    def _plan_reminder(self, user_request: str) -> Optional[TaskStep]:
+        """Set the reminder, or ask when the time is unclear. None when this isn't about one."""
+        text = re.sub(r"\s*\(Target item: .*\)$", "", user_request, flags=re.S)
+        pending = self._pending_reminder()
+        parsed = reminder_time.parse_reminder(text) or (pending and reminder_time.parse_answer(pending, text))
+        if not parsed:
+            return None
+        schedule = reminder_time.resolve(parsed)
+        if schedule.question:
+            if parsed.resumable:
+                self._pending_reminders[self._session_key()] = (parsed, time.monotonic() + self.PENDING_REMINDER_SECONDS)
+            return self._clarify_step(schedule.question)
+        args = {"title": parsed.title, "message": parsed.title}
+        if parsed.delta is not None and parsed.clock is None and not schedule.repeat:
+            args["trigger_in_seconds"] = int(parsed.delta.total_seconds())
+        else:
+            args["when"] = reminder_time.to_when_text(schedule)
+        return TaskStep(
+            step_id="step_1",
+            description=f"Set reminder '{parsed.title}' {reminder_time.describe(schedule.when, schedule.repeat)}",
+            capability="everyday",
+            tool_name="create_reminder_or_timer",
+            input_variables=args,
+            dependencies=[],
+        )
+
     def _heuristic_plan_decomposition(self, user_request: str) -> list[TaskStep]:
         """Intelligent heuristic fallback plan decomposition."""
         req_lower = user_request.lower()
+        # Without "please", "can you", "hey covemind", a final full stop ...
+        command = self._intents._strip_fillers(user_request)
 
-        # "How do I delete a file in Python?" asks for instructions; it must never trigger
-        # an action tool. Such questions go to the conversational model.
-        if re.match(r"^\s*(?:can you (?:tell|show|explain)(?: me)? )?(?:how (?:do|can|would|should|could) (?:i|you|we|one)|how to)\b",
-                    req_lower):
+        # "How do I delete a file in Python?" and "explain how to delete files" ask for
+        # instructions; they must never trigger an action tool. They go to the conversational model.
+        if re.match(r"^(?:(?:tell|show|explain|teach|describe)(?:\s+to)?(?:\s+me)?\s+)?"
+                    r"(?:how (?:do|can|would|should|could) (?:i|you|we|one)|how to)\b", command):
+            return [self._conversational_step(user_request)]
+
+        # First, because the thing to remember can look like another command
+        # ("remind me to delete report.txt at 6").
+        reminder = self._plan_reminder(user_request)
+        if reminder:
+            return [reminder]
+        if reminder_time.has_second_job(user_request):
+            # The AI plans both parts; a keyword rule below would do one and silently drop the reminder.
             return [self._conversational_step(user_request)]
 
         # Single app launch
-        if req_lower.startswith("open ") and (" and " not in req_lower or "running" in req_lower):
-            app_match = re.search(r"open\s+([a-zA-Z0-9_\-\s]+?)(?:\s+and\s+tell|\s+and\s+verify|$)", req_lower)
-            app_name = app_match.group(1).strip() if app_match else "notepad"
+        app_match = re.match(r"open\s+(?:up\s+)?(?:(?:the|my)\s+)?(.+?)(?:\s+and\s+(?:tell|verify)\b.*)?$", command)
+        if (app_match and (" and " not in command or "running" in command)
+                and not re.match(r"an?\s|.*,", app_match.group(1))):  # "open a bank account" is no app
+            app_name = app_match.group(1).strip()
             return [
                 TaskStep(
                     step_id="step_1",
@@ -908,18 +985,17 @@ JSON:"""
                 )
             ]
 
-        # Delete file
-        if "delete" in req_lower and (any(w in req_lower for w in (".txt", ".md", "file", "notes"))
-                                      or re.search(r"\.[a-z0-9]{2,5}\b", req_lower)) and "memory" not in req_lower:
-            # Prefer a quoted name or a real path / name with an extension anywhere in the request;
-            # never treat filler words ("the", "file") as the filename.
-            m = (re.search(r"[\"']([^\"']+\.\w{1,5})[\"']", user_request)
-                 or re.search(r"([A-Za-z]:[\\/][^\s\"']+|[~.]?[\w\-./\\]*[\w\-]+\.\w{1,5})", user_request))
-            if m:
-                filename = m.group(1).rstrip(".,!?")
-            else:
-                m2 = re.search(r"delete\s+(?:the\s+)?(?:file\s+)?(?:named\s+|called\s+)?([\w\-]+)", req_lower)
-                filename = m2.group(1) if m2 and m2.group(1) not in ("the", "file", "a", "my") else "test_notes.txt"
+        # Delete file. Only a command that starts with "delete" and names one file: a wrong guess
+        # here costs the user their file.
+        if re.match(r"(?:safely\s+)?delete\b", command) and "memory" not in req_lower and (
+                any(w in req_lower for w in (".txt", ".md", "file", "notes")) or re.search(r"\.[a-z0-9]{2,5}\b", req_lower)):
+            lead = r"\bdelete\s+(?:(?:the|my|this)\s+)?(?:file\s+)?(?:(?:named|called)\s+)?"
+            m = (re.search(lead + r"[\"']([^\"']+\.\w{1,5})[\"']", user_request, re.I)
+                 or re.search(lead + r"([A-Za-z]:[\\/][^\s\"']+|[~.]?[\w\-./\\]*[\w\-]+\.\w{1,5})(?=[\s.,!?]|$)", user_request, re.I)
+                 or re.search(r"\bfile\s+(?:named|called)\s+([\w\-]+)", user_request, re.I))
+            if not m:
+                return [self._clarify_step("Which file should I delete? Please say its full name, for example: delete report.txt")]
+            filename = m.group(1).rstrip(".,!?")
             return [
                 TaskStep(
                     step_id="step_1",
@@ -1125,45 +1201,15 @@ JSON:"""
                 )
             ]
 
-        # Reminders & timers
-        # Reminders need an actual time ("in 10 minutes", "at 5pm", "tomorrow"); "remind me what we
-        # talked about" is a memory question, not a timer.
-        _has_time = re.search(r"\b(?:in|after|for)\s+(?:an?|\d+|one|two|three|five|ten|fifteen|twenty|thirty|half an?)\s*"
-                              r"(?:sec|second|min|minute|hour|hr|day)s?\b|\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b|"
-                              r"\b(?:tomorrow|tonight|this (?:evening|afternoon|morning)|every\s+\w+|noon|midnight)\b", req_lower)
-        if ("timer" in req_lower) or ("remind" in req_lower and _has_time):
-            m_sec = re.search(r"(?:in|for)\s+(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)", req_lower)
-            if not m_sec and any(phrase in req_lower for phrase in ("list", "show", "check my", "what are my", "active reminders", "my reminders", "my timers")):
-                return [
-                    TaskStep(
-                        step_id="step_1",
-                        description="List active reminders and timers",
-                        capability="everyday",
-                        tool_name="list_and_manage_reminders",
-                        input_variables={"action": "list"},
-                        dependencies=[]
-                    )
-                ]
-            duration = 600
-            if m_sec:
-                val = int(m_sec.group(1))
-                unit = m_sec.group(2).lower()
-                if unit.startswith("s"):
-                    duration = val
-                elif unit.startswith("m"):
-                    duration = val * 60
-                elif unit.startswith("h"):
-                    duration = val * 3600
-            # Extract title
-            title = re.sub(r"^(?:remind me in \d+\s*\w+|set a timer for \d+\s*\w+|set timer for \d+\s*\w+)\s*(?:to\s+)?", "", req_lower).strip()
-            title = re.sub(r"(?:in\s+\d+\s*\w+|for\s+\d+\s*\w+)$", "", title).strip() or "Reminder"
+        # List reminders (new ones are handled by _plan_reminder above)
+        if re.search(r"\b(?:list|show|check|what are|what's|whats|do i have)\b(?:\s+\w+){0,3}\s+(?:reminders|timers|alarms)\b", req_lower):
             return [
                 TaskStep(
                     step_id="step_1",
-                    description=f"Create reminder '{title}' in {duration}s",
+                    description="List active reminders and timers",
                     capability="everyday",
-                    tool_name="create_reminder_or_timer",
-                    input_variables={"title": title, "trigger_in_seconds": duration, "message": title},
+                    tool_name="list_and_manage_reminders",
+                    input_variables={"action": "list"},
                     dependencies=[]
                 )
             ]
@@ -1373,7 +1419,9 @@ JSON:"""
 
                 # Reasoning step
                 if step.capability == "reasoning" or not step.tool_name:
-                    if self._is_conversational_plan(task) and self._can_converse():
+                    if step.capability == "clarify":
+                        step_res = {"success": True, "output": step.description}
+                    elif self._is_conversational_plan(task) and self._can_converse():
                         # Plain chat: answer through the configured chat session (persona,
                         # memory context, conversation history and safe tools).
                         step_res = self._converse(resolved_input, task)
@@ -1654,6 +1702,10 @@ JSON:"""
                 return self.reasoning.send_message(user_request, session_id=session_id, user_id=user_id)
             return "Done."
 
+        # Say back exactly what was set: the user relies on the time in this reply.
+        if [s.tool_name for s in task.plan] == ["create_reminder_or_timer"]:
+            return self._humanize_result(task, step_outputs)
+
         # If LLM reasoning available, synthesize final presentation
         if self.reasoning:
             outputs_summary = "\n".join([f"- {k}: {str(v)[:1500]}" for k, v in step_outputs.items()])
@@ -1689,12 +1741,11 @@ JSON:"""
 
         if value.get("success") is False:
             return f"That didn't work: {value.get('error') or value.get('message') or 'unknown error'}."
-        if tool == "create_reminder_or_timer" and value.get("trigger_at"):
-            try:
-                when = datetime.fromisoformat(str(value["trigger_at"])).astimezone()
-                return f"Okay, I'll remind you to {value.get('title') or value.get('message')} at {when.strftime('%I:%M %p').lstrip('0')}."
-            except ValueError:
-                pass
+        if tool == "create_reminder_or_timer" and value.get("when_text"):
+            title = value.get("title") or "Reminder"
+            if title in ("Timer", "Alarm", "Wake up", "Reminder"):
+                return f"Okay, {title.lower().replace('wake up', 'wake-up alarm')} set for {value['when_text']}."
+            return f"Okay, I'll remind you {value['when_text']}: {title}."
         for key in ("message", "summary", "briefing_markdown", "body", "text", "result", "output"):
             if isinstance(value.get(key), str) and value[key].strip():
                 return value[key]

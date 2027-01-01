@@ -41,6 +41,9 @@ You can reopen the wizard any time with **Setup**, and change everything in **Se
 | Say or type | What happens |
 |---|---|
 | "Remind me in 20 minutes to call Mom" | Sets a reminder (Windows notification when it's time) |
+| "Remind me to call Mom at 6" / "Wake me up tomorrow at 7 am" | Sets it for that time. If the time is unclear, Covemind asks instead of guessing |
+| "Remind me to take my medicine every day at 9 pm" | Repeats until you cancel it. Also works with weekdays ("every Monday and Friday at 5 pm") and "every 2 hours" |
+| "Show my reminders" | Lists them. Cancel one with the **✕** next to it at the top |
 | "Add buy milk to my to-do list" / "Show my to-do list" | Manages your to-dos (also in the bar at the top) |
 | "Give me my daily briefing" | Weather, your tasks and PC status |
 | "Summarize https://…" | Reads and summarizes a web page |
@@ -86,6 +89,9 @@ was blocked, and every permission you gave. Click an entry for details.
 
 - **AI providers** — add or replace keys (they are stored in Windows Credential Manager and never
   shown again), choose the main AI. If one provider is down, Covemind automatically uses another.
+- **Reminders** — Covemind starts with Windows, hidden in the tray, because reminders can only ring
+  while it is running. Turn that off here if you prefer; missed reminders then show the next time
+  you open it. They also can't ring while the PC is off or asleep: those show once it is back.
 - **Saved permissions**, **Voice**, **App lock PIN** (protects the browser version),
   **crash reports** (off by default) and **Export diagnostics**.
 
@@ -95,11 +101,13 @@ was blocked, and every permission you gave. Click an entry for details.
 |---|---|
 | "Covemind could not start" | Click **Try again**. If it keeps failing, use **Open logs folder** and send the logs. |
 | Replies say every AI provider is unavailable | Check your internet, then **Settings → AI providers → Test**. Your key may be expired or over quota. |
+| A reminder didn't ring | Check that Covemind was running (tray icon), that **Settings → Reminders → Start Covemind with Windows** is on, and that Windows "Do not disturb" is off. |
 | A reply is wrong or Covemind did the wrong thing | Check **Activity** to see what it did; most actions can be undone (e.g. folder organization). |
 | Need help | **Settings → Export diagnostics** creates a zip without your keys, memories or conversations. |
 
 ## 9. Uninstall
 
-**Windows Settings → Apps → Covemind → Uninstall.** Your data is kept in
+Turn off **Settings → Reminders → Start Covemind with Windows** in Covemind first, so no start-up
+entry is left behind. Then **Windows Settings → Apps → Covemind → Uninstall.** Your data is kept in
 `%LOCALAPPDATA%\Covemind` in case you reinstall; delete that folder to remove it completely, and
 remove the "Covemind/…" entries in **Credential Manager → Windows Credentials**.

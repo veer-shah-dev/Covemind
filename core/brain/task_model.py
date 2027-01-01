@@ -229,7 +229,7 @@ def validate_plan(
     step_ids = set()
     step_order = []
     task_map = {}
-    valid_capabilities = {"general", "file", "web", "system", "browser", "desktop", "reasoning", "automation", "everyday"}
+    valid_capabilities = {"general", "file", "web", "system", "browser", "desktop", "reasoning", "automation", "everyday", "clarify"}
 
     for step in plan:
         if not step.step_id:

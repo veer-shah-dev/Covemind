@@ -363,6 +363,14 @@ APP_ALIASES: dict[str, str] = {
     "steam":        "steam",
     "vlc":          "vlc",
     "media player": "wmplayer",
+    # "open my downloads": Windows' own names for the user's folders, wherever they were moved to
+    "downloads":    "shell:Downloads",
+    "downloads folder": "shell:Downloads",
+    "documents":    "shell:Personal",
+    "documents folder": "shell:Personal",
+    "desktop":      "shell:Desktop",
+    "desktop folder": "shell:Desktop",
+    "pictures":     "shell:My Pictures",
 }
 # Names that open a normal app without asking. Shells are excluded: they run arbitrary commands.
 SAFE_APP_NAMES = frozenset(k for k, v in APP_ALIASES.items() if v not in ("cmd", "powershell", "wt"))

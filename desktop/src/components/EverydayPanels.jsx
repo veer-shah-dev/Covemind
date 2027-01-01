@@ -90,7 +90,7 @@ export function TodoReminderBar({ todos, reminders, newTodoText, setNewTodoText,
             <Clock size={11} className="text-purple-400" />
             <span className="font-medium text-purple-100">{rem.title}</span>
             <span className="text-[10px] text-purple-300/80 font-mono">
-              {rem.trigger_at ? new Date(rem.trigger_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Pending'}
+              {rem.when_text || (rem.trigger_at ? new Date(rem.trigger_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Pending')}
             </span>
             <button onClick={() => cancelReminder(rem.reminder_id)} title="Cancel reminder" className="w-4 h-4 rounded-full flex items-center justify-center text-gray-400 hover:text-red-400">
               ✕

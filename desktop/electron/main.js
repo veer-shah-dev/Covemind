@@ -8,6 +8,7 @@ import net from 'net'
 import crypto from 'crypto'
 import { spawn, execFile } from 'child_process'
 import { fileURLToPath } from 'url'
+import { argsForVisibleRestart, createAutostart, startedHidden } from './autostart.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const isDev = process.env.NODE_ENV === 'development'
@@ -187,7 +188,9 @@ function createWindow() {
       sandbox: true,
     },
   })
-  mainWindow.once('ready-to-show', () => mainWindow.show())
+  mainWindow.once('ready-to-show', () => {
+    if (!startedHidden()) mainWindow.show()
+  })
 
   if (isDev) mainWindow.loadURL('http://localhost:3000')
   else mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
@@ -239,7 +242,7 @@ function quitApp() {
 // a real way to restart when something gets stuck.
 function restartApp() {
   isQuitting = true
-  app.relaunch()
+  app.relaunch({ args: argsForVisibleRestart() })
   app.quit()
 }
 
@@ -289,6 +292,8 @@ ipcMain.handle('jarvis:open-external', (event, url) => {
 ipcMain.handle('jarvis:restart-app', (event) => {
   if (fromOwnWindow(event)) restartApp()
 })
+ipcMain.handle('jarvis:get-autostart', (event) => (fromOwnWindow(event) ? createAutostart(app).get() : null))
+ipcMain.handle('jarvis:set-autostart', (event, on) => (fromOwnWindow(event) ? createAutostart(app).set(on) : null))
 ipcMain.handle('jarvis:open-logs', (event) => {
   if (fromOwnWindow(event)) shell.openPath(logsDir())
 })
@@ -324,6 +329,13 @@ app.whenReady().then(async () => {
   }
   createWindow()
   createTray()
+  if (createAutostart(app).enableOnce()) {
+    tray.displayBalloon({
+      iconType: 'info',
+      title: 'Covemind now starts with Windows',
+      content: 'So your reminders still ring after a restart. You can turn this off in Settings.',
+    })
+  }
   registerHotkey()
   setupAutoUpdate()
 })

@@ -170,7 +170,7 @@ function App() {
         setPendingConfirmation(null)
       } else if (data.type === 'reminder_triggered') {
         refreshEveryday()
-        systemMessage(`⏰ Reminder: ${data.title}${data.message ? ' - ' + data.message : ''}`)
+        systemMessage(`⏰ Reminder: ${data.title}${data.message && data.message !== data.title ? ' - ' + data.message : ''}`)
       } else if (data.type === 'TASK_CANCELLED') {
         setStatus('IDLE')
         setPendingConfirmation(null)

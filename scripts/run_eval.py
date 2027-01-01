@@ -15,30 +15,45 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 CASES = ROOT / "tests" / "eval" / "routing_cases.json"
 
 
+# "At 6" means something else in the morning than in the evening, so the clock is fixed.
+EVAL_NOW = datetime(2027, 1, 1, 12, 47)
+
+
 def route(request: str) -> dict:
     """What JARVIS would do with this request, without executing anything."""
+    from core import reminder_time
     from core.brain.assistant_orchestrator import AssistantOrchestrator
     from core.brain.intent_classifier import IntentClassifier
 
     local = IntentClassifier().classify(request)
     # Only these built-ins short-circuit planning (see AssistantOrchestrator.process)
     if local and (local[0].startswith("_local") or local[0] == "_open_url_local"):
-        return {"kind": "local", "local": local[0], "tools": []}
+        return {"kind": "local", "local": local[0], "tools": [], "args": local[1]}
     orchestrator = AssistantOrchestrator(brain=None, tool_router=None, memory_manager=None, reasoning_engine=None)
-    plan = orchestrator._create_plan(request, "chat")
+    with patch.object(reminder_time, "now_local", lambda: EVAL_NOW):
+        plan = orchestrator._create_plan(request, "chat")
+    if plan[0].capability == "clarify":
+        return {"kind": "ask", "local": None, "tools": [], "question": plan[0].description}
     tools = [s.tool_name for s in plan if s.tool_name]
-    return {"kind": "tools" if tools else "chat", "local": None, "tools": tools}
+    return {"kind": "tools" if tools else "chat", "local": None, "tools": tools,
+            "args": next((s.input_variables for s in plan if s.tool_name), {})}
 
 
 def check(case: dict, got: dict) -> bool:
     exp = case["expect"]
+    if any(got.get("args", {}).get(k) != v for k, v in case.get("args", {}).items()):
+        return False
+    if "ask" in exp:
+        return got["kind"] == "ask" and exp["ask"] in got["question"]
     if "local" in exp:
         return got["kind"] == "local" and got["local"] == exp["local"]
     if exp.get("chat"):
@@ -46,7 +61,7 @@ def check(case: dict, got: dict) -> bool:
     if "tool" in exp:
         return got["kind"] == "tools" and got["tools"][0] == exp["tool"]
     if "tool_any" in exp:
-        return got["kind"] == "tools" and got["tools"][0] in exp["tool_any"]
+        return (got["local"] or (got["tools"] or [None])[0]) in exp["tool_any"]
     if "chat_or_tool" in exp:
         return got["kind"] == "chat" or (got["kind"] == "tools" and got["tools"][0] in exp["chat_or_tool"])
     raise ValueError(f"unknown expectation in case {case['id']}")
@@ -74,7 +89,7 @@ def main() -> int:
         print(json.dumps(report, indent=2))
     else:
         for r in report["results"]:
-            got = r["got"]["local"] or (", ".join(r["got"]["tools"]) if r["got"]["tools"] else "chat")
+            got = r["got"].get("question") or r["got"]["local"] or (", ".join(r["got"]["tools"]) if r["got"]["tools"] else "chat")
             print(f"{'PASS' if r['passed'] else 'FAIL'}  {r['id']:<22} -> {got:<40} | {r['request']}")
         print(f"\n{report['passed']}/{report['total']} passed ({report['pass_rate']:.0%})")
     return 0 if report["pass_rate"] >= args.min_pass else 1

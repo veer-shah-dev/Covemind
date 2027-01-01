@@ -185,3 +185,20 @@ test('Stop answers a waiting permission prompt', async () => {
   await expect(card).toBeHidden()
   await expect(page.getByText('Stopped.', { exact: true })).toBeVisible()
 })
+
+test('reminders: asks when the time is unclear, then sets, shows and rings it', async () => {
+  await skipSetupIfShown()
+  await send('hey covemind can you remind me to take my medicine every day at nine')
+  await expect(page.getByText('Is that 9:00 in the morning or 9:00 at night?')).toBeVisible()
+  await send('night')
+  await expect(page.getByText(/Okay, I'll remind you every day at 9:00 PM, starting (today|tomorrow).*: take my medicine\./)).toBeVisible()
+  await expect(page.getByText(/^every day at 9:00 PM, next (today|tomorrow)/)).toBeVisible()
+
+  await send('remind me to call mom')
+  await expect(page.getByText(/^When should I remind you\?/)).toBeVisible()
+  await send('never mind')
+  await expect(page.getByText("Okay, I won't set that reminder.")).toBeVisible()
+
+  await send('remind me in 2 seconds to stretch')
+  await expect(page.getByText('⏰ Reminder: stretch', { exact: true })).toBeVisible()
+})

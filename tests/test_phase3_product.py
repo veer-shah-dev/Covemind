@@ -168,13 +168,11 @@ def test_websocket_delivers_instant_answers(client):
 
 
 def test_tool_results_are_humanized_without_a_model():
-    from datetime import datetime, timedelta, timezone
     from core.brain.assistant_orchestrator import AssistantOrchestrator
     from core.brain.task_model import TaskStep
-    when = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
     task = SimpleNamespace(plan=[TaskStep(step_id="s1", description="", capability="everyday", tool_name="create_reminder_or_timer")])
-    text = AssistantOrchestrator._humanize_result(task, {"s1": {"success": True, "title": "stretch", "trigger_at": when}})
-    assert text.startswith("Okay, I'll remind you to stretch at ")
+    text = AssistantOrchestrator._humanize_result(task, {"s1": {"success": True, "title": "stretch", "when_text": "tomorrow at 7:00 AM"}})
+    assert text == "Okay, I'll remind you tomorrow at 7:00 AM: stretch."
     assert AssistantOrchestrator._humanize_result(task, {"s1": {"success": False, "error": "disk full"}}) == "That didn't work: disk full."
 
 

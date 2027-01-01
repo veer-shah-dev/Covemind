@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Wand2, ChevronRight, CheckCircle2, AlertCircle, RefreshCw, ShieldCheck } from 'lucide-react'
 import { api } from '../api'
+import useAutostart from '../useAutostart'
 import ProviderSetup, { PROVIDERS } from './ProviderSetup'
 
 const STEPS = ['About you', 'Choose your AI', 'Privacy & permissions', 'Ready check']
@@ -16,6 +17,7 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
   const [diagnostics, setDiagnostics] = useState(null)
   const [loadingDiag, setLoadingDiag] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [autostart, setAutostart] = useAutostart(isOpen)
 
   const refreshSettings = () =>
     api('/settings', { token })
@@ -165,6 +167,12 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
               <input type="checkbox" checked={voiceReplyEnabled} onChange={(e) => onVoiceReplyChange(e.target.checked)} />
               Speak replies out loud
             </label>
+            {autostart !== null && (
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={autostart} onChange={(e) => setAutostart(e.target.checked)} />
+                Start with Windows, so reminders still ring after a restart
+              </label>
+            )}
           </div>
         )}
 

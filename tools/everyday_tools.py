@@ -22,13 +22,14 @@ import zipfile
 import threading
 import subprocess
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional, Any, Dict, List
 from pydantic import BaseModel, Field
 
 from core.logger import log, error_log, audit_log
 from core.security import mask_sensitive_data
+from core import reminder_time
 
 # ─── Pydantic Parameter Schemas ───────────────────────────────────────────────
 
@@ -41,8 +42,9 @@ class UndoFolderOrganizationArgs(BaseModel):
 
 class CreateReminderOrTimerArgs(BaseModel):
     title: str = Field(..., description="Short title or label for the reminder / timer")
-    trigger_in_seconds: int = Field(..., description="Number of seconds from now when the reminder should trigger (e.g. 600 for 10 minutes)")
+    trigger_in_seconds: int = Field(default=0, description="Seconds from now, only for waits like 'in 10 minutes' (600). Use 'when' for clock times, days and repeats")
     message: str = Field(default="", description="Detailed reminder notification message")
+    when: str = Field(default="", description="The user's own time words in English, e.g. 'tomorrow at 7 am' or 'every day at 9 pm'. Do not guess a missing AM or PM")
 
 class ListAndManageRemindersArgs(BaseModel):
     action: str = Field(default="list", description="Action to perform: 'list', 'cancel', or 'clear'")
@@ -329,80 +331,132 @@ def _save_reminders(reminders: List[Dict[str, Any]]) -> None:
         json.dump(reminders, f, indent=2)
 
 
+# A long threading.Timer pauses while the laptop sleeps and would ring late, so waits are short
+# and the real clock is checked each time.
+_MAX_WAIT_SECONDS = 30.0
+_LATE_AFTER_SECONDS = 300
+
+
+def _schedule(reminder_id: str, title: str, message: str, due_epoch: float) -> None:
+    """(Re)start the wait for one reminder. The caller holds _reminders_lock."""
+    def _tick():
+        with _reminders_lock:
+            if reminder_id not in _active_timer_threads:
+                return  # cancelled while waiting
+            if time.time() < due_epoch:
+                _schedule(reminder_id, title, message, due_epoch)
+                return
+        _trigger_reminder_action(reminder_id, title, message)
+
+    timer = threading.Timer(min(max(due_epoch - time.time(), 0.0), _MAX_WAIT_SECONDS), _tick)
+    timer.daemon = True
+    _active_timer_threads[reminder_id] = timer
+    timer.start()
+
+
+def _set_due(record: Dict[str, Any], due_epoch: float) -> None:
+    record["trigger_epoch"] = due_epoch
+    record["trigger_at"] = datetime.fromtimestamp(due_epoch, timezone.utc).isoformat()
+
+
+def _with_when_text(record: Dict[str, Any]) -> Dict[str, Any]:
+    """The record plus its time in words ("today" changes meaning at midnight, so it is never stored)."""
+    try:
+        due = datetime.fromtimestamp(float(record["trigger_epoch"]))
+        return {**record, "when_text": reminder_time.describe(due, record.get("repeat"), first="next")}
+    except (KeyError, TypeError, ValueError, OSError, OverflowError):
+        return record
+
+
 def _trigger_reminder_action(reminder_id: str, title: str, message: str) -> None:
-    """Fires native toast notification, WebSocket broadcast, and marks reminder triggered."""
-    log.info(f"Reminder triggered: [{reminder_id}] {title} - {message}")
+    """Shows the notification, tells the app window, and marks the reminder done (or plans its next repeat)."""
+    now = datetime.now()
     with _reminders_lock:
-        reminders = _load_reminders()
-        for r in reminders:
-            if r.get("reminder_id") == reminder_id:
-                r["status"] = "triggered"
-                r["triggered_at_actual"] = datetime.now(timezone.utc).isoformat()
-                break
-        _save_reminders(reminders)
         _active_timer_threads.pop(reminder_id, None)
+        reminders = _load_reminders()
+        record = next((r for r in reminders if r.get("reminder_id") == reminder_id), None)
+        if record is None or record.get("status") != "pending":
+            return  # cancelled at the last moment
+        due = datetime.fromtimestamp(float(record.get("trigger_epoch") or now.timestamp()))
+        record["triggered_at_actual"] = datetime.now(timezone.utc).isoformat()
+        if record.get("repeat"):
+            next_due = reminder_time.next_repeat(record["repeat"], due, now).timestamp()
+            _set_due(record, next_due)
+            _schedule(reminder_id, title, message, next_due)
+        else:
+            record["status"] = "triggered"
+        _save_reminders(reminders)
+
+    log.info(f"Reminder triggered: [{reminder_id}] {title} - {message}")
+    if (now - due).total_seconds() > _LATE_AFTER_SECONDS:
+        message = f"{message} (was due {reminder_time.describe(due)})"
 
     # 1. Desktop notification (Windows toast; message-box fallback) via the OS adapter
     from core.os_adapter import show_notification
     show_notification(title, message, app_id="Covemind", fallback_dialog=True)
 
-    # 2. WebSocket event broadcast
+    # 2. Tell the app window (this runs in a timer thread, hence the thread-safe broadcast)
     try:
         from api.ws_manager import ws_manager
-        import asyncio
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            asyncio.create_task(ws_manager.broadcast_event("reminder_triggered", {
-                "reminder_id": reminder_id,
-                "title": title,
-                "message": message,
-            }))
-    except Exception:
-        pass
+        ws_manager.safe_broadcast({
+            "type": "reminder_triggered",
+            "reminder_id": reminder_id,
+            "title": title,
+            "message": message,
+        })
+    except Exception as e:
+        log.warning(f"Could not show the reminder in the app window: {e}")
 
 
-def create_reminder_or_timer(title: str, trigger_in_seconds: int, message: str = "") -> Dict[str, Any]:
+def create_reminder_or_timer(title: str, trigger_in_seconds: int = 0, message: str = "", when: str = "") -> Dict[str, Any]:
     """
-    Schedules a local reminder or countdown timer.
-    Persists to data/tasks/reminders.json and triggers a Windows notification and UI event when due.
+    Sets a reminder, alarm or timer, once or repeating. For clock times, days and repeats pass the user's own time words in English as `when` ("tomorrow at 7 am", "every day at 9 pm"); never guess a missing time or AM/PM. Use trigger_in_seconds only for waits like "in 10 minutes".
+    If the time is unclear nothing is set and `error` holds the question to ask the user.
     """
+    # First docstring line on purpose: some AI providers are only shown that line.
+    if when.strip():
+        schedule = reminder_time.read_when(when)
+    elif 0 < trigger_in_seconds < 10 * 366 * 86400:
+        schedule = reminder_time.Schedule(datetime.now() + timedelta(seconds=trigger_in_seconds))
+    else:
+        schedule = reminder_time.Schedule(question=reminder_time.ASK_WHEN)
+    if schedule.question:
+        return {"success": False, "error": schedule.question}
+
     reminder_id = f"rem_{uuid.uuid4().hex[:8]}"
-    now_epoch = time.time()
-    trigger_epoch = now_epoch + max(1, trigger_in_seconds)
-    trigger_iso = datetime.fromtimestamp(trigger_epoch, timezone.utc).isoformat()
+    trigger_epoch = schedule.when.timestamp()
+    seconds_left = round(trigger_epoch - time.time())
     msg_body = message.strip() or title.strip()
 
     record = {
         "reminder_id": reminder_id,
         "title": title.strip(),
         "message": msg_body,
-        "duration_seconds": trigger_in_seconds,
+        "duration_seconds": seconds_left,
         "created_at": datetime.now(timezone.utc).isoformat(),
-        "trigger_epoch": trigger_epoch,
-        "trigger_at": trigger_iso,
+        "repeat": schedule.repeat,
         "status": "pending",
     }
+    _set_due(record, trigger_epoch)
 
     with _reminders_lock:
         reminders = _load_reminders()
         reminders.append(record)
         _save_reminders(reminders)
 
-        # Schedule timer
-        t = threading.Timer(trigger_in_seconds, _trigger_reminder_action, args=[reminder_id, title.strip(), msg_body])
-        t.daemon = True
-        t.start()
-        _active_timer_threads[reminder_id] = t
+        _schedule(reminder_id, title.strip(), msg_body, trigger_epoch)
 
     return {
         "success": True,
         "reminder_id": reminder_id,
         "title": title.strip(),
         "message": msg_body,
-        "trigger_in_seconds": trigger_in_seconds,
-        "trigger_at": trigger_iso,
-        # The user's own clock time (the AI should quote this, not the UTC timestamp)
-        "trigger_time_local": datetime.fromtimestamp(trigger_epoch).strftime("%I:%M %p").lstrip("0"),
+        "trigger_in_seconds": seconds_left,
+        "trigger_at": record["trigger_at"],
+        "repeat": schedule.repeat,
+        # The user's own clock time (the AI should quote these, not the UTC timestamp)
+        "trigger_time_local": schedule.when.strftime("%I:%M %p").lstrip("0"),
+        "when_text": reminder_time.describe(schedule.when, schedule.repeat),
         "status": "pending",
     }
 
@@ -418,7 +472,8 @@ def list_and_manage_reminders(action: str = "list", reminder_id: Optional[str] =
         reminders = _load_reminders()
 
         if act == "list":
-            active = [r for r in reminders if r.get("status") == "pending"]
+            active = [_with_when_text(r) for r in reminders if r.get("status") == "pending"]
+            lines = [f"- {r.get('title')}: {r.get('when_text', 'soon')}" for r in active]
             recent = [r for r in reminders if r.get("status") != "pending"][-10:]
             return {
                 "success": True,
@@ -426,6 +481,7 @@ def list_and_manage_reminders(action: str = "list", reminder_id: Optional[str] =
                 "active_count": len(active),
                 "pending_count": len(active),
                 "active_reminders": active,
+                "message": "\n".join(["Your reminders:", *lines]) if lines else "You have no reminders set.",
                 "recent_history": recent,
             }
 
@@ -464,7 +520,8 @@ def restore_pending_reminders_on_startup() -> Dict[str, int]:
     """
     Scans reminders.json on system boot/startup and recovers pending reminders:
     - Overdue or immediate (remaining <= 1s): triggered in a background thread after a 2-second grace delay.
-    - Future timers (remaining > 1s): re-scheduled as daemon threading.Timer and registered in _active_timer_threads.
+    - Future timers (remaining > 1s): waiting again, registered in _active_timer_threads.
+    Repeating reminders that were missed ring once, then continue from their next time.
     Returns:
         dict: {"restored_count": count, "triggered_overdue_count": overdue_count}
     """
@@ -503,10 +560,7 @@ def restore_pending_reminders_on_startup() -> Dict[str, int]:
                 triggered_overdue_count += 1
             else:
                 if reminder_id not in _active_timer_threads:
-                    timer = threading.Timer(remaining, _trigger_reminder_action, args=[reminder_id, title, message])
-                    timer.daemon = True
-                    timer.start()
-                    _active_timer_threads[reminder_id] = timer
+                    _schedule(reminder_id, title, message, trigger_epoch)
                     restored_count += 1
 
     for th in delayed_threads:
@@ -776,7 +830,7 @@ def generate_daily_briefing(city: str = "auto") -> Dict[str, Any]:
 
     # 2. Pending Reminders
     reminders = _load_reminders()
-    pending = [r for r in reminders if r.get("status") == "pending"]
+    pending = [_with_when_text(r) for r in reminders if r.get("status") == "pending"]
 
     # 2b. Pending To-Dos
     todos = _load_todos()
@@ -796,7 +850,7 @@ def generate_daily_briefing(city: str = "auto") -> Dict[str, Any]:
     reminders_bullets = ""
     if pending:
         for r in pending[:5]:
-            reminders_bullets += f"- **{r.get('title')}**: due at {r.get('trigger_at', 'soon')}\n"
+            reminders_bullets += f"- **{r.get('title')}**: {r.get('when_text', 'soon')}\n"
     else:
         reminders_bullets = "- No pending reminders scheduled.\n"
 

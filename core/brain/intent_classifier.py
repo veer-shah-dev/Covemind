@@ -36,7 +36,6 @@ class IntentClassifier:
         "netflix":      "https://www.netflix.com",
         "chatgpt":      "https://chat.openai.com",
         "stackoverflow": "https://stackoverflow.com",
-        "stack overflow": "https://stackoverflow.com",
     }
 
     # ─── Filler words that STT often adds ─────────────────────────────────────
@@ -197,10 +196,13 @@ class IntentClassifier:
         # Remove trailing punctuation
         result = re.sub(r'[.!?]+$', '', result).strip()
 
-        # Remove leading fillers
-        for filler in sorted(self._FILLER_WORDS, key=len, reverse=True):
-            pattern = re.compile(r'^' + re.escape(filler) + r'\s+', re.IGNORECASE)
-            result = pattern.sub('', result).strip()
+        # Remove leading fillers, again until none is left ("please can you ...")
+        before = None
+        while before != result:
+            before = result
+            for filler in sorted(self._FILLER_WORDS, key=len, reverse=True):
+                pattern = re.compile(r'^' + re.escape(filler) + r'[\s,]+', re.IGNORECASE)
+                result = pattern.sub('', result).strip()
 
         # Remove trailing fillers
         for filler in ["please", "for me", "right now", "now"]:
@@ -221,10 +223,11 @@ class IntentClassifier:
         # Remove trailing filler that might have survived
         target = re.sub(r'\s+(please|for me|now)$', '', target, flags=re.IGNORECASE).strip()
 
-        # Check URL shortcuts
-        for shortcut, url in self._URL_SHORTCUTS.items():
-            if target == shortcut or target == f"the {shortcut}" or target == f"my {shortcut}":
-                return "_open_url_local", {"url": url}
+        # Check URL shortcuts. Speech-to-text writes "what's app" and "you tube", so spaces and
+        # apostrophes don't count.
+        squashed = re.sub(r"[\s'’‘`-]", "", re.sub(r"^(?:the|my)\s+", "", target))
+        if squashed in self._URL_SHORTCUTS:
+            return "_open_url_local", {"url": self._URL_SHORTCUTS[squashed]}
 
         # If it looks like a URL
         if target.startswith(("http://", "https://", "www.")) or target.endswith((".com", ".org", ".io", ".net", ".edu")):
