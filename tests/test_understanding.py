@@ -203,6 +203,7 @@ def test_weather_includes_rain_and_tomorrow(monkeypatch):
             "weather": [_wttr_day("14", "27", "5"), _wttr_day("15", "28", "70"), _wttr_day("15", "29", "10")]}
     reply = SimpleNamespace(raise_for_status=lambda: None, json=lambda: data, text="Anand: Sunny")
     monkeypatch.setattr(web_tools, "_get_session", lambda: SimpleNamespace(get=lambda url, **k: reply))
+    monkeypatch.setattr(web_tools, "_saved_city", lambda: "")  # another test may have saved one
     assert web_tools.get_weather("") == (
         "The current weather in Anand: Sunny, 24°C, feels like 25°C\nToday: 14 to 27°C, chance of rain 5%\n"
         "Tomorrow: 15 to 28°C, chance of rain 70%\nDay after tomorrow: 15 to 29°C, chance of rain 10%")

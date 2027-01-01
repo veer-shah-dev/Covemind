@@ -328,7 +328,8 @@ def test_powershell_toast_safety_with_quotes_and_special_chars(monkeypatch):
     """
     import subprocess
     from unittest.mock import MagicMock
-    from tools.everyday_tools import _trigger_reminder_action
+    from core import os_adapter
+    from tools.everyday_tools import _trigger_reminder_action, create_reminder_or_timer
 
     captured_call = {}
 
@@ -338,10 +339,12 @@ def test_powershell_toast_safety_with_quotes_and_special_chars(monkeypatch):
         return MagicMock(returncode=0)
 
     monkeypatch.setattr(subprocess, "run", mock_subprocess_run)
+    monkeypatch.setattr(os_adapter, "IS_WINDOWS", True)  # the Windows script is checked on every system
 
     special_title = 'Meeting: "Q3 Strategy" & $100M `Target`!'
     special_message = "Review <Project 'X'> & check $env:USERPATH."
-    test_id = "rem_test_special"
+    # A saved one: a reminder that is not in the file was cancelled and stays silent.
+    test_id = create_reminder_or_timer(title=special_title, message=special_message, trigger_in_seconds=600)["reminder_id"]
 
     _trigger_reminder_action(test_id, special_title, special_message)
 
