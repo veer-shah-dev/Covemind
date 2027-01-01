@@ -38,7 +38,7 @@ before it changes anything on your PC**.
 
 ## Developer setup
 
-Requirements: Windows 10/11, [uv](https://docs.astral.sh/uv/) (Python 3.10 is installed by uv), Node.js 20+.
+Requirements: Windows 10/11, [uv](https://docs.astral.sh/uv/) (Python 3.12 is installed by uv), Node.js 20+.
 
 ```powershell
 uv sync --extra dev --extra voice      # Python deps from uv.lock (add --extra browser for Playwright)

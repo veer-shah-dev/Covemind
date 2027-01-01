@@ -14,7 +14,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@v5
         with:
-          python-version: "3.10"
+          python-version: "3.12"
 
       - name: Install Python dependencies (locked)
         run: uv sync --frozen --extra dev --extra voice --extra telemetry
@@ -50,7 +50,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@v5
         with:
-          python-version: "3.10"
+          python-version: "3.12"
 
       - name: Install Python dependencies (locked)
         run: uv sync --frozen
@@ -78,6 +78,78 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: e2e-report
+          path: |
+            desktop/e2e/report/
+            desktop/e2e/results/
+          retention-days: 14
+
+  installer:
+    # Builds the real installer, installs it like a user would, and runs the same app tests in the
+    # installed app (its own bundled Python, not the one on this machine).
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies (locked)
+        run: uv sync --frozen --extra packaging --extra voice
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci
+
+      - name: Build installer
+        run: uv run python scripts/build_installer.py
+
+      - name: Install Covemind silently
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem desktop/release/Covemind-Setup-*.exe | Select-Object -First 1
+          $done = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($done.ExitCode -ne 0) { throw "The installer ended with code $($done.ExitCode)" }
+          $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter Covemind.exe | Select-Object -First 1
+          if (-not $app) { throw "Covemind.exe was not installed" }
+          "COVEMIND_APP_EXE=$($app.FullName)" >> $env:GITHUB_ENV
+
+      - name: End-to-end tests in the installed app
+        working-directory: desktop
+        env:
+          JARVIS_BACKEND_PYTHON: ${{ github.workspace }}\.venv\Scripts\python.exe  # runs the mock AI only
+        run: npx playwright test covemind
+
+      - name: Uninstall and check that the app is gone
+        shell: pwsh
+        run: |
+          $folder = Split-Path $env:COVEMIND_APP_EXE
+          Start-Process (Get-ChildItem $folder -Filter 'Uninstall*.exe').FullName -ArgumentList '/S' -Wait
+          # The uninstaller continues in a copy of itself, so give it a moment.
+          foreach ($i in 1..30) { if (-not (Test-Path $env:COVEMIND_APP_EXE)) { exit 0 }; Start-Sleep 1 }
+          throw "Covemind.exe is still there after uninstalling"
+
+      - name: Keep the installer for trying it out
+        uses: actions/upload-artifact@v4
+        with:
+          name: covemind-installer
+          path: desktop/release/*.exe
+          retention-days: 7
+
+      - name: Upload report and failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-e2e-report
           path: |
             desktop/e2e/report/
             desktop/e2e/results/

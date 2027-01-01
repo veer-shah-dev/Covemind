@@ -91,7 +91,9 @@ test.beforeEach(async () => {
   }
   for (const dir of [env.APPDATA, env.LOCALAPPDATA]) fs.mkdirSync(dir, { recursive: true })
 
-  electronApp = await electron.launch({ args: [desktopDir], cwd: desktopDir, env })
+  // COVEMIND_APP_EXE: test an installed Covemind instead of the source code.
+  const installed = process.env.COVEMIND_APP_EXE
+  electronApp = await electron.launch(installed ? { executablePath: installed, env } : { args: [desktopDir], cwd: desktopDir, env })
   page = await electronApp.firstWindow()
   // The app is ready once the chat box is shown (the backend started and we signed in).
   await expect(page.getByLabel('Message Covemind')).toBeVisible({ timeout: 90_000 })
