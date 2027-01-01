@@ -259,14 +259,21 @@ def test_json_store_writes_atomically_and_finds_natural_language(tmp_path):
     "use this key sk-abcdefghijklmnopqrstuvwxyz123456",
     "the api key: AIzaSyA1234567890abcdefghijklmnopqrstuv",
     "card 4111 1111 1111 1111",
+    "here it is AQ.Ab8RN6made-up_key-for_this_test_only",
 ])
 def test_secrets_are_redacted(text):
     from core.security import redact_secrets
     redacted, found = redact_secrets(text)
     assert found
     assert "[REDACTED]" in redacted
-    for secret in ("hunter2", "sk-abcdefghijklmnop", "AIzaSyA1234567890", "4111 1111"):
+    for secret in ("hunter2", "sk-abcdefghijklmnop", "AIzaSyA1234567890", "4111 1111", "Ab8RN6"):
         assert secret not in redacted
+
+
+def test_activity_hides_new_google_keys_but_not_the_word_faq():
+    from core.security import mask_sensitive_data
+    assert mask_sensitive_data("here it is AQ.Ab8RN6made-up_key-for_this_test_only") == "[MASKED_TOKEN]"
+    assert "timetable" in mask_sensitive_data("Read the college FAQ. Then check the timetable page again")
 
 
 def test_conversation_turns_never_store_credentials(tmp_path):

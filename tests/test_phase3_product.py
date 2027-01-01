@@ -117,8 +117,18 @@ def test_provider_check_returns_friendly_messages(client, monkeypatch):
 
     monkeypatch.setattr(server_module, "_check_provider", rejected)
     res = client.post("/settings/test-provider", json={"provider": "gemini", "api_key": "x"}, headers=_auth_headers()).json()
-    assert res["ok"] is False and "rejected" in res["message"]
+    assert res["ok"] is False and "did not accept this key" in res["message"]
     assert "INVALID_ARGUMENT" not in res["message"]
+
+    # No internet is not a bad key (Windows words it like this, without "connection").
+    import httpx
+
+    def offline(provider, key, host):
+        raise httpx.ConnectError("[Errno 11001] getaddrinfo failed")
+
+    monkeypatch.setattr(server_module, "_check_provider", offline)
+    res = client.post("/settings/test-provider", json={"provider": "gemini", "api_key": "x"}, headers=_auth_headers()).json()
+    assert res["ok"] is False and "internet" in res["message"] and "not checked" in res["message"]
 
     monkeypatch.setattr(server_module, "_check_provider", lambda p, k, h: {"models": ["m1"]})
     res = client.post("/settings/test-provider", json={"provider": "groq", "api_key": "x"}, headers=_auth_headers()).json()

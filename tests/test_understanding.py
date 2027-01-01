@@ -604,3 +604,18 @@ def test_opening_a_folder_counts_as_done(monkeypatch):
     monkeypatch.setattr("psutil.process_iter", lambda *a, **k: iter([SimpleNamespace(info={"pid": 1, "name": "explorer.exe"})]))
     for name, fine in (("downloads", True), ("file explorer", True), ("spotify", False)):
         assert ResultVerifier.verify_tool_result("open_application", {"app_name": name}, f"Launched '{name}' successfully.").verified == fine
+
+
+def test_the_todo_list_of_a_new_user_and_finished_todos(tmp_path, monkeypatch):
+    from core.brain.verifier import ResultVerifier
+    monkeypatch.setattr("core.paths.todos_file", lambda: tmp_path / "todos.json")
+    monkeypatch.setattr(everyday_tools, "PERSONAL_TODOS_FILE", tmp_path / "todos.json")
+    todos = everyday_tools.manage_personal_notes_and_todos
+    empty = todos(action="list")
+    assert empty["message"] == "Your to-do list is empty."
+    assert ResultVerifier.verify_tool_result("manage_personal_notes_and_todos", {}, empty).verified  # no file yet: still a good answer
+
+    todos(action="add", content="buy milk")
+    todos(action="add", content="call the bank")
+    todos(action="complete", content="buy milk")
+    assert todos(action="list")["message"] == "Your to-dos:\n- call the bank"

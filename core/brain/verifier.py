@@ -299,7 +299,8 @@ class ResultVerifier:
             if isinstance(raw_result, dict) and raw_result.get("success"):
                 from core.paths import todos_file as _todos_file
                 todos_file = _todos_file()
-                persisted = todos_file.exists()
+                # A new user has no file yet; only looking at the list doesn't make one.
+                persisted = todos_file.exists() or raw_result.get("action") == "list"
                 return VerificationResult(
                     verified=persisted,
                     level=VerificationLevel.LEVEL_2,

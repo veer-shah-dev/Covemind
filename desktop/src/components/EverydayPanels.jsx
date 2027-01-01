@@ -5,10 +5,10 @@ export const ROUTINES = [
   { title: 'Organize Downloads', desc: 'Clean cluttered files safely', cmd: 'Preview organizing my Downloads folder', icon: '📁' },
   { title: 'Draft an Email', desc: 'Help me draft a professional email', cmd: 'Help me draft a professional email', icon: '✉️' },
   { title: 'Read My Screen', desc: 'Summarize active window', cmd: 'Read and summarize the text on my screen', icon: '🖥️', needs: 'ocr' },
-  { title: 'Show My To-Dos', desc: 'View & manage daily tasks', cmd: 'Show my personal to-do list and pending tasks', icon: '📝' },
+  { title: 'Show My To-Dos', desc: 'View & manage daily tasks', cmd: 'Show my to-do list', icon: '📝' },
   { title: 'Clipboard Helper', desc: 'Check clipboard & format', cmd: 'Check clipboard history and format text', icon: '📋' },
   { title: 'Quick Reminder', desc: 'Break timer in 15 mins', cmd: 'Remind me in 15 minutes to take a break', icon: '⏰' },
-  { title: 'Health Check', desc: 'Speed, CPU & RAM status', cmd: "Check my computer's speed, CPU, and memory", icon: '⚡' },
+  { title: 'Health Check', desc: 'Speed, CPU & RAM status', cmd: 'Show system status', icon: '⚡' },
 ]
 
 export function RoutineCards({ onRun, capabilities = {} }) {
@@ -22,7 +22,8 @@ export function RoutineCards({ onRun, capabilities = {} }) {
           1-Click Daily Routines
         </span>
       </div>
-      <div className="grid grid-cols-4 lg:grid-cols-8 gap-2.5">
+      {/* Always one row: two rows left no room for the chat in a small window. */}
+      <div className="grid grid-flow-col auto-cols-[minmax(5.4rem,1fr)] overflow-x-auto gap-2.5">
         {cards.map((card) => (
           <button
             key={card.title}
@@ -30,7 +31,7 @@ export function RoutineCards({ onRun, capabilities = {} }) {
             className="flex flex-col text-left p-2.5 rounded-2xl bg-white/5 hover:bg-cyan-500/10 border border-white/5 hover:border-cyan-500/30 transition-all group"
           >
             <span className="text-lg mb-0.5">{card.icon}</span>
-            <span className="text-xs font-semibold text-gray-200 group-hover:text-cyan-300 truncate">{card.title}</span>
+            <span className="text-xs font-semibold text-gray-200 group-hover:text-cyan-300 leading-tight">{card.title}</span>
             <span className="text-[10px] text-gray-500 line-clamp-1">{card.desc}</span>
           </button>
         ))}

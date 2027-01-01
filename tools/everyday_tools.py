@@ -1049,9 +1049,16 @@ def manage_personal_notes_and_todos(
             pending_todos = [i for i in items if i.get("category") == "todo" and i.get("status") == "pending"]
             completed_todos = [i for i in items if i.get("category") == "todo" and i.get("status") == "completed"]
             notes_list = [i for i in items if i.get("category") == "note"]
+
+            def lines(entries: list[dict]) -> str:
+                return "".join(f"\n- {i.get('content') or i.get('title')}" for i in entries)
+
             return {
                 "success": True,
                 "action": "list",
+                # Finished to-dos are not read out: they looked as if they were still to do.
+                "message": ("Your to-dos:" + lines(pending_todos) if pending_todos else "You have no to-dos left." if completed_todos else "Your to-do list is empty.")
+                           + ("\n\nYour notes:" + lines(notes_list) if notes_list else ""),
                 "total_items": len(items),
                 "pending_todos_count": len(pending_todos),
                 "pending_todos": pending_todos,

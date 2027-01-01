@@ -514,7 +514,7 @@ function App() {
           onFinish={(name) => {
             setShowOnboarding(false)
             writePref('jarvis_onboarding_done', 'true')
-            addMessage({ sender: 'Covemind', text: `Welcome aboard${name ? ', ' + name : ''}! How can I help you today?` })
+            addMessage({ sender: 'Covemind', text: `Welcome aboard${name ? ', ' + name : ''}! Try “remind me in 20 minutes to call Mom” or “add buy milk to my to-do list”.` })
           }}
         />
         <SettingsPanel isOpen={showSettings} token={token} onClose={() => setShowSettings(false)} />

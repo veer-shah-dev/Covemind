@@ -689,8 +689,14 @@ class ReasoningEngine:
         has_cloud = bool(self._client or self.groq_key or self.openai_key)
         ollama_up = self._ollama_reachable()
         if not (has_cloud or ollama_up):
-            return ("⚠️ No AI provider is set up yet. Open Settings → AI providers (or the Setup wizard) "
-                    "and add a key, or install Ollama for offline use.")
+            return ("I can't answer that yet: it needs the AI, which is not set up. Nothing was changed. To add it, "
+                    "press Setup at the top. There are free options.\n\n"
+                    "These already work without it:\n"
+                    "- Remind me in 20 minutes to call Mom\n"
+                    "- Add buy milk to my to-do list\n"
+                    "- Weather in Surat\n"
+                    "- Open Notepad\n"
+                    "- Find PDF files in my Downloads")
         if not has_cloud:
             return ("⚠️ Local AI (Ollama) didn't answer in time. Your PC may need a smaller model, "
                     "or try again in a moment once it has warmed up.")

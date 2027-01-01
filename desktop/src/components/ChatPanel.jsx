@@ -8,6 +8,12 @@ export default function ChatPanel({ messages, input, setInput, onSubmit, onVoice
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
+  // A new reminder chip or a smaller window takes space from the chat: keep the last reply in view.
+  useEffect(() => {
+    const observer = new ResizeObserver(() => endRef.current?.scrollIntoView())
+    observer.observe(endRef.current.parentElement)
+    return () => observer.disconnect()
+  }, [])
 
   const pro = variant === 'pro'
   return (

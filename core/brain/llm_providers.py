@@ -49,6 +49,8 @@ def classify_provider_error(error: Any) -> str:
     kind = getattr(error, "kind", None)
     if kind:
         return kind
+    if isinstance(error, httpx.TransportError):
+        return SERVICE  # never reached the provider ("getaddrinfo failed" has no marker below)
     text = str(error).lower()
     if any(m in text for m in _RATE_LIMIT_MARKERS):
         return RATE_LIMIT

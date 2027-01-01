@@ -149,6 +149,27 @@ test('first run: set up local AI in the wizard, then get an answer', async () =>
   await expect(page.getByText('Hello from the mock AI.')).toBeVisible()
 })
 
+test('first run: finish setup without AI, then set a reminder', async () => {
+  const wizard = page.getByLabel('Covemind setup')
+  await page.getByPlaceholder('Your name').fill('Test User')
+  await page.getByRole('button', { name: 'Next' }).click()
+  await expect(wizard.getByText(/Google may use what you type/)).toBeVisible()
+
+  // A key from another company is explained before anything is sent or saved.
+  await page.getByLabel(/Google Gemini API key/).fill('gsk_made_up_key')
+  await page.getByRole('button', { name: 'Save key' }).click()
+  await expect(wizard.getByText(/looks like a Groq key/)).toBeVisible()
+
+  await page.getByRole('button', { name: 'Next' }).click() // privacy
+  await page.getByRole('button', { name: 'Next' }).click() // ready check
+  await page.getByRole('button', { name: 'Finish setup' }).click()
+  await expect(wizard).toBeHidden()
+  await expect(page.getByText(/Welcome aboard, Test User! Try/)).toBeVisible()
+
+  await send('remind me in 20 minutes to call mom')
+  await expect(page.getByText(/remind you .*call mom/)).toBeVisible()
+})
+
 test('permission prompt: Allow lets the action run', async () => {
   await skipSetupIfShown()
   await send('E2E-ASK open my app')
