@@ -40,7 +40,7 @@ class IntentClassifier:
 
     # ─── Filler words that STT often adds ─────────────────────────────────────
     _FILLER_WORDS = [
-        "please", "can you", "could you", "would you", "will you",
+        "please", "kindly", "can you", "could you", "would you", "will you",
         "hey", "yo", "just", "go ahead and", "go and",
         "the", "a", "an", "my", "for me", "now",
         "jarvis", "hey jarvis", "covemind", "hey covemind",

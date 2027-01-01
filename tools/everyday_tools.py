@@ -314,21 +314,31 @@ def undo_folder_organization(directory_path: str) -> Dict[str, Any]:
 
 # ─── Tool 3: create_reminder_or_timer ────────────────────────────────────────
 
+def _retry_locked(action):
+    """Windows: antivirus, sync or a reader may hold the file for a moment."""
+    for attempts_left in range(9, -1, -1):
+        try:
+            return action()
+        except PermissionError:
+            if not attempts_left:
+                raise
+            time.sleep(0.05)
+
+
 def _load_reminders() -> List[Dict[str, Any]]:
-    REMINDERS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    if not REMINDERS_FILE.exists():
-        return []
+    """Raises OSError when the file can't be read: an empty list would be saved over the real one."""
+    from core.memory import _safe_load_json  # here, not on top: core.memory is slow to load
     try:
-        with open(REMINDERS_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
+        return json.loads(_retry_locked(lambda: REMINDERS_FILE.read_text(encoding="utf-8")))
+    except FileNotFoundError:
         return []
+    except ValueError:
+        return _safe_load_json(REMINDERS_FILE, [])  # really damaged: keeps a copy and starts fresh
 
 
 def _save_reminders(reminders: List[Dict[str, Any]]) -> None:
-    REMINDERS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    with open(REMINDERS_FILE, "w", encoding="utf-8") as f:
-        json.dump(reminders, f, indent=2)
+    from core.memory import _atomic_write_json
+    _retry_locked(lambda: _atomic_write_json(REMINDERS_FILE, reminders))
 
 
 # A long threading.Timer pauses while the laptop sleeps and would ring late, so waits are short
@@ -370,22 +380,28 @@ def _with_when_text(record: Dict[str, Any]) -> Dict[str, Any]:
 
 def _trigger_reminder_action(reminder_id: str, title: str, message: str) -> None:
     """Shows the notification, tells the app window, and marks the reminder done (or plans its next repeat)."""
-    now = datetime.now()
-    with _reminders_lock:
-        _active_timer_threads.pop(reminder_id, None)
-        reminders = _load_reminders()
-        record = next((r for r in reminders if r.get("reminder_id") == reminder_id), None)
-        if record is None or record.get("status") != "pending":
-            return  # cancelled at the last moment
-        due = datetime.fromtimestamp(float(record.get("trigger_epoch") or now.timestamp()))
-        record["triggered_at_actual"] = datetime.now(timezone.utc).isoformat()
-        if record.get("repeat"):
-            next_due = reminder_time.next_repeat(record["repeat"], due, now).timestamp()
-            _set_due(record, next_due)
-            _schedule(reminder_id, title, message, next_due)
-        else:
-            record["status"] = "triggered"
-        _save_reminders(reminders)
+    now = due = datetime.now()
+    try:
+        with _reminders_lock:
+            _active_timer_threads.pop(reminder_id, None)
+            reminders = _load_reminders()
+            record = next((r for r in reminders if r.get("reminder_id") == reminder_id), None)
+            if record is None or record.get("status") != "pending":
+                return  # cancelled at the last moment
+            due = datetime.fromtimestamp(float(record.get("trigger_epoch") or now.timestamp()))
+            record["triggered_at_actual"] = datetime.now(timezone.utc).isoformat()
+            if record.get("repeat"):
+                # "at" keeps 9 PM at 9 PM when the PC's time zone or the clocks change
+                hour, minute = record.get("at") or (due.hour, due.minute)
+                last = due.replace(hour=hour, minute=minute) if record["repeat"].get("days") else due
+                next_due = reminder_time.next_repeat(record["repeat"], last, now).timestamp()
+                _set_due(record, next_due)
+                _schedule(reminder_id, title, message, next_due)
+            else:
+                record["status"] = "triggered"
+            _save_reminders(reminders)
+    except OSError as e:  # file locked or disk full: ringing matters more than the bookkeeping
+        error_log.error(f"Reminder {reminder_id} rings, but its file could not be updated: {e}")
 
     log.info(f"Reminder triggered: [{reminder_id}] {title} - {message}")
     if (now - due).total_seconds() > _LATE_AFTER_SECONDS:
@@ -435,16 +451,20 @@ def create_reminder_or_timer(title: str, trigger_in_seconds: int = 0, message: s
         "duration_seconds": seconds_left,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "repeat": schedule.repeat,
+        "at": [schedule.when.hour, schedule.when.minute],
         "status": "pending",
     }
     _set_due(record, trigger_epoch)
 
-    with _reminders_lock:
-        reminders = _load_reminders()
-        reminders.append(record)
-        _save_reminders(reminders)
-
-        _schedule(reminder_id, title.strip(), msg_body, trigger_epoch)
+    try:
+        with _reminders_lock:
+            reminders = _load_reminders()
+            reminders.append(record)
+            _save_reminders(reminders)
+            _schedule(reminder_id, title.strip(), msg_body, trigger_epoch)
+    except OSError as e:
+        error_log.error(f"Could not save reminder: {e}")
+        return {"success": False, "error": "I couldn't save the reminder because its file is in use or the disk is full. Please try again."}
 
     return {
         "success": True,

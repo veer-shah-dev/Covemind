@@ -726,7 +726,9 @@ JSON:"""
                 or re.match(r"^\s*(?:no|no thanks?|no thank you|leave it|forget it|cancel (?:it|(?:the|that|this) reminder))[\s.!]*$", text, re.I)):
             return False
         self._pending_reminders.pop(self._session_key(), None)
-        return True
+        active = self.active_task
+        running = active and active.status in (TaskStatus.EXECUTING, TaskStatus.PLANNING, TaskStatus.WAITING_FOR_CONFIRMATION)
+        return not (running and self.context_tracker.is_cancellation(text))  # "stop" is also for the running task
 
     def _plan_reminder(self, user_request: str) -> Optional[TaskStep]:
         """Set the reminder, or ask when the time is unclear. None when this isn't about one."""
@@ -991,8 +993,10 @@ JSON:"""
                 any(w in req_lower for w in (".txt", ".md", "file", "notes")) or re.search(r"\.[a-z0-9]{2,5}\b", req_lower)):
             lead = r"\bdelete\s+(?:(?:the|my|this)\s+)?(?:file\s+)?(?:(?:named|called)\s+)?"
             m = (re.search(lead + r"[\"']([^\"']+\.\w{1,5})[\"']", user_request, re.I)
-                 or re.search(lead + r"([A-Za-z]:[\\/][^\s\"']+|[~.]?[\w\-./\\]*[\w\-]+\.\w{1,5})(?=[\s.,!?]|$)", user_request, re.I)
-                 or re.search(r"\bfile\s+(?:named|called)\s+([\w\-]+)", user_request, re.I))
+                 or re.search(lead + r"([~.]?[\w\-./\\]*[\w\-]+\.(?=\w*[a-z])\w{1,5})(?=[\s.,!?]|$)", user_request, re.I)
+                 # Names with spaces. Without its ending a name could be a whole folder, so that is asked.
+                 or re.search(r"\bdelete\s+(?:the\s+)?(?:file\s+)?([A-Za-z]:[\\/][^\"'<>|*?]+?\.\w{1,5})(?=[\s.,!?]*(?:$|please\b|safely\b))", user_request, re.I)
+                 or re.search(r"\bfile\s+(?:named|called)\s+([^\"'<>|*?\\/]+?\.\w{1,5})(?=[\s.,!?]*(?:$|please\b|safely\b|from\b|in\b))", user_request, re.I))
             if not m:
                 return [self._clarify_step("Which file should I delete? Please say its full name, for example: delete report.txt")]
             filename = m.group(1).rstrip(".,!?")
@@ -1743,8 +1747,10 @@ JSON:"""
             return f"That didn't work: {value.get('error') or value.get('message') or 'unknown error'}."
         if tool == "create_reminder_or_timer" and value.get("when_text"):
             title = value.get("title") or "Reminder"
-            if title in ("Timer", "Alarm", "Wake up", "Reminder"):
-                return f"Okay, {title.lower().replace('wake up', 'wake-up alarm')} set for {value['when_text']}."
+            if title in ("Alarm", "Wake up"):
+                return f"Okay, alarm set for {value['when_text']}. Keep this PC on and awake: it can't ring while it is off or asleep."
+            if title in ("Timer", "Reminder"):
+                return f"Okay, {title.lower()} set for {value['when_text']}."
             return f"Okay, I'll remind you {value['when_text']}: {title}."
         for key in ("message", "summary", "briefing_markdown", "body", "text", "result", "output"):
             if isinstance(value.get(key), str) and value[key].strip():

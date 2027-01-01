@@ -11,12 +11,15 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
+from difflib import get_close_matches
 from typing import Optional
 
 ASK_WHEN = "When should I remind you? For example: \"at 6 pm\", \"tomorrow at 7 am\" or \"every day at 9 am\"."
 ASK_LENGTH = "How long should the timer run? For example: \"10 minutes\"."
 _UNSUPPORTED_REPEAT = ("I can repeat a reminder every day, on chosen weekdays, or every few minutes or hours, "
                        "but not {what} yet. I haven't set anything. Please ask again with one of those.")
+_ONE_TIME_EACH = "I can set one time per reminder. Please ask once for each time, for example \"every day at 9 am\"."
+_ASK_DAY = "Which day should I remind you, and at what time?"
 
 _TOO_FAR = timedelta(days=3650)  # longer waits are a slip ("in 99999 days"), so they are asked about
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -29,6 +32,8 @@ _TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "nin
 _TENS_RE = rf"(?:{'|'.join(_TENS)})(?:[\s-](?:one|two|three|four|five|six|seven|eight|nine)\b)?"
 _ONES_RE = "|".join(sorted(list(_ONES)[1:], key=len, reverse=True))
 _NUM = rf"(?:\d+(?:\.\d+)?|{_TENS_RE}|{_ONES_RE}|a\s+couple\s+of|an?)"
+# Spellings people really type, and what speech-to-text makes of it.
+_TOMORROW = r"(?:to?m+[oa]r+[oa]?w?|tomm?oro+w?|tmrw|tmr|tmrow|2moro)"
 _UNIT = r"(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|(?<=\d)[smh]|(?<=\d\s)[smh])\b"
 _DUR = (rf"(?:half\s+an?\s+hour|half\s+hour|quarter\s+of\s+an\s+hour|"
         rf"{_NUM}(?:\s+and\s+a\s+half)?\s*{_UNIT}(?:\s+and\s+a\s+half)?(?:\s*(?:,|and)?\s*{_NUM}\s*{_UNIT})?)")
@@ -37,6 +42,8 @@ _MIN_WORDS = rf"(?:{_TENS_RE}|ten|fifteen|oh\s+five)"
 _AMPM = r"(?P<ap>a\.?\s?m\b\.?|p\.?\s?m\b\.?)"
 _WD = rf"(?:{'|'.join(WEEKDAYS)})"
 _WD_SHORT = r"(?:mon|tues?|wed|thurs?|thu|fri|sat|sun)"
+_WD_ANY = rf"(?:(?:{_WD}|{_WD_SHORT})s?)\b"
+_WD_LIST = rf"{_WD_ANY}(?:(?:\s*[,&]\s*|\s+)(?:and\s+)?(?:every\s+)?{_WD_ANY})*"
 _PART = r"(?P<part>morning|afternoon|evening|night)"
 _MONTH_RE = (r"(?P<mon>jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
              r"sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
@@ -44,7 +51,7 @@ _MONTH_RE = (r"(?P<mon>jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june
 # Each clock pattern captures h / m / ap; "at 6" needs the "at" so that plain numbers stay text.
 _CLOCKS = [re.compile(p, re.I) for p in (
     r"\b(?:at\s+|by\s+)?(?P<word>(?:12|twelve)\s+noon|noon|midday|(?:12|twelve)\s+midnight|midnight)\b",
-    rf"\b(?:(?:at|for|around|about)\s+)?(?P<frac>half|quarter|five|ten|twenty|5|10|20)(?:\s+minutes?)?\s+"
+    rf"\b(?:(?:at|for|around|about)\s+)?(?P<frac>half|quarter|{_TENS_RE}|five|ten|[1-5]?\d)(?:\s+minutes?)?\s+"
     rf"(?P<dir>past|to)\s+(?P<h>{_HOUR})\b(?:\s*{_AMPM})?",
     rf"(?:\b(?:at|for|around|about)\s+|@\s*)?\b(?P<h>\d{{1,2}}):(?P<m>\d{{2}})(?:\s*{_AMPM}|\b)",
     rf"(?:\b(?:at|for|around|about)\s+|@\s*)?\b(?P<h>\d{{1,2}})(?P<m>[0-5]\d)\s*{_AMPM}",
@@ -52,12 +59,12 @@ _CLOCKS = [re.compile(p, re.I) for p in (
     rf"(?:\b(?:at|for|around|about)\s+|@\s*)?\b(?P<h>{_HOUR})\s+o'?\s?clock\b",
     rf"(?:\bat\s+(?:around\s+|about\s+)?|(?<=remind\sme\s)around\s+|@\s*)(?P<h>{_HOUR})(?:[.\s](?P<m>\d{{2}}|{_MIN_WORDS}))?\b"
     r"(?!\s*(?:%|percent|degrees?|km|kg|rs\b|rupees|dollars|st\b|nd\b|rd\b|th\b|/|-\d|:|\.\d|people|places?))",
-    rf"\bfor\s+(?P<h>{_HOUR})(?=\s*(?:$|[,.!?]|to\b|tomorrow|today|tonight|in\s+the|this|on\b|every))",
+    rf"\bfor\s+(?P<h>{_HOUR})(?=\s*(?:$|[,.!?\x00]|to\b|tomorrow|today|tonight|in\s+the|this|on\b|every))",
 )]
 # "the 6 pm call", "submit it by 5 pm": a time inside the thing to remember, not when to remind.
 # "by friday 5 pm": the hour belongs to the deadline too.
 _NOT_A_TRIGGER = re.compile(
-    rf"\b(?:the|my|our|your|his|her|by|before|until|till|after|since|from|a|an)\s+(?:(?:{_WD}|today|tomorrow|tonight)[\s,]+(?:at\s+)?)?$", re.I)
+    rf"\b(?:the|my|our|your|his|her|by|before|until|till|after|since|from|a|an)\s+(?:(?:{_WD}|today|{_TOMORROW}|tonight)[\s,]+(?:at\s+)?)?$", re.I)
 
 
 @dataclass(frozen=True)
@@ -73,6 +80,8 @@ class Parsed:
     next_weekday: bool = False
     clock: Optional[tuple[int, int, bool]] = None  # hour, minute, True when AM/PM is certain
     part: Optional[str] = None
+    vague: bool = False                          # a day-part word we couldn't place: confirm AM/PM
+    number: Optional[int] = None                 # "timer for 10": ten of what?
     repeat_days: Optional[tuple[int, ...]] = None
     repeat_seconds: Optional[int] = None
     question: Optional[str] = None               # something we saw but must ask about
@@ -81,7 +90,7 @@ class Parsed:
     @property
     def has_time(self) -> bool:
         return any(v is not None for v in (self.delta, self.day, self.day_offset, self.weekday, self.clock,
-                                           self.part, self.repeat_days, self.repeat_seconds, self.question))
+                                           self.part, self.repeat_days, self.repeat_seconds, self.number, self.question))
 
 
 @dataclass(frozen=True)
@@ -151,11 +160,44 @@ def _clock(m: re.Match) -> Optional[tuple[int, int, bool]]:
     return (hour, minute, certain)
 
 
+_SPELLINGS = [(re.compile(p, re.I), new) for p, new in (
+    (r"[’‘`]", "'"),
+    (r"\b(?:dialy|daliy|dayly|evr?r?yday|everday|evry\s*day|every\s+day)\b", "everyday"),
+    (r"(?:^|(?<=\bremind me ))kal\b(?!\s+ho\b)", "tomorrow"),  # also "yesterday", but a reminder is always ahead
+    (r"(?:^|(?<=\bremind me ))parson?\b", "day after tomorrow"),
+    (r"\b(?:mrng|mrning|mornin|moring)\b", "morning"),
+    (r"\b(?:evng|evning|eveing)\b", "evening"),
+    (r"(?<=\d)\s+(?=(?:st|nd|rd|th)\b)", ""),                                # "20 th"
+    (r"(?<!\ba\s)\bcouple\s+of\b", "a couple of"),
+    (r"\band\s+half\b", "and a half"),
+    (r"\b(\d{1,2}):([0-5]\d)\s*(?:hours|hrs)\b(?<!\bat)", r"\1 hours \2 minutes"),  # "in 1:30 hours"
+    (rf"\b(hours?|hrs?)\s+(?:and\s+)?(\d{{1,2}}|{_MIN_WORDS})(?=\s*(?:$|[,.!?]|to\b))", r"\1 \2 minutes"),  # "1 hour and 15"
+    (rf"\b({_NUM}\s*(?:days?|weeks?))\s+from\s+today\b", r"in \1"),
+    (r"\b(?:in\s+about|in\s+around|within)\s+(?=\S+\s*\S*\s*(?:sec|min|hour|hr))", "in "),
+    (r"\b(a|another)\s+second\s+(?=timer|alarm|reminder)", r"\1 "),
+)]
+
+
 class _Text:
     """Text that loses the time words as they are understood; what is left is the title."""
 
     def __init__(self, text: str):
         self.text = text
+        self.kept: list[str] = []
+
+    def keep(self, pattern: str) -> Optional[re.Match]:
+        """Hide words that stay in the title, so their times aren't read as the reminder's."""
+        m = re.search(pattern, self.text, re.I)
+        if m:
+            self.text = f"{self.text[:m.start()]}{chr(0xE000 + len(self.kept))}{self.text[m.end():]}"
+            self.kept.append(m.group(0))
+        return m
+
+    def rest(self) -> str:
+        text = re.sub(r"\b(?:at|for|from|starting|of|by)\s*(?=\x00)", "", self.text, flags=re.I)
+        for i, words in enumerate(self.kept):
+            text = text.replace(chr(0xE000 + i), words)
+        return re.sub(r"\s+", " ", text.replace("\x00", " ")).strip()
 
     def take(self, pattern: str, guard: bool = False) -> Optional[re.Match]:
         for m in re.finditer(pattern, self.text, re.I):
@@ -176,7 +218,10 @@ def parse_time(text: str, *, timer: bool = False, bare: bool = False) -> tuple[P
     Read every time expression in `text`. Returns what was understood and the remaining words.
     `bare` accepts a lone "9" or "morning", as in an answer to our own question.
     """
-    t = _Text(re.sub(r"[’‘`]", "'", text)[:500])
+    text = text[:500]
+    for spelling, usual in _SPELLINGS:
+        text = spelling.sub(usual, text)
+    t = _Text(text)
     found: dict = {}
 
     def ask(question: str, resumable: bool = True) -> None:
@@ -184,11 +229,19 @@ def parse_time(text: str, *, timer: bool = False, bare: bool = False) -> tuple[P
         found["resumable"] = found.get("resumable", True) and resumable
 
     # Repeats
-    m = t.take(rf"\b(?:every|each)\s+(?:(?:other|alternate|second|third|{_NUM})\s+(?:days?|weeks?|months?|years?)|months?|years?)\b"
-               r"|\b(?:monthly|yearly|annually|fortnightly|alternate\s+days?)\b")
+    if t.take(r"\b(?:\d+|two|three|four|five|six)\s+times\s+(?:a|per|every|in\s+a)\s+day\b|\b(?:twice|thrice)\s+(?:a\s+|every\s+)?(?:day|daily)\b"):
+        ask(_ONE_TIME_EACH, resumable=False)
+    except_days: set = set()
+    m = t.take(rf"\b(?:except|excluding|(?:but\s+)?not\s+on|but\s+not|other\s+than|apart\s+from)\s+(?:for\s+|on\s+)?(?P<off>weekends?|{_WD_LIST})")
+    if m:
+        except_days = {5, 6} if m.group("off").lower().startswith("weekend") else _weekdays_in(m.group("off"))
+    m = t.take(rf"\b(?:every|each)\s+(?:(?:other|alternate|second|third|2nd|3rd|{_NUM})\s+(?:days?|weeks?|months?|years?|{_WD_ANY})"
+               r"|(?:last\s+)?(?:months?|years?|fortnights?|quarters?(?!\s+(?:of|hour)))|\d{1,2}(?:st|nd|rd|th))\b"
+               rf"|\b(?:monthly|quarterly|yearly|annually|fortnightly|alternate\s+(?:days?|weeks?|{_WD_ANY}))\b"
+               r"|\b(?:once|twice|thrice|\d+\s+times)\s+(?:a|in\s+an?|every|per)\s+(?:week|month|year|fortnight)\b")
     if m:
         ask(_UNSUPPORTED_REPEAT.format(what=f"\"{m.group(0).strip()}\""), resumable=False)
-    m = t.take(rf"\b(?:every|each)\s+(?P<dur>half\s+an?\s+hour|half\s+hour|(?:{_NUM}\s*)?{_UNIT})(?<!day)(?<!week)|\bhourly\b")
+    m = t.take(rf"\b(?:every|each)\s+(?P<dur>half\s+an?\s+hour|half\s+hour|(?:{_NUM}\s*)?{_UNIT}(?:\s+and\s+a\s+half)?)(?<!day)(?<!week)|\bhourly\b")
     if m:
         dur = m.group("dur")
         found["repeat_seconds"] = int((_duration(dur) if dur and re.match(rf"(?:half|{_NUM}\s*{_UNIT})", dur, re.I)
@@ -196,26 +249,45 @@ def parse_time(text: str, *, timer: bool = False, bare: bool = False) -> tuple[P
         if re.search(rf"\b(?:from|between|starting|beginning)\s+(?:at\s+)?{_HOUR}\b", t.text, re.I):
             ask(_UNSUPPORTED_REPEAT.format(what="only between certain hours"), resumable=False)
     else:
-        m = t.take(rf"\b(?:every|each)\s+(?:{_WD}|{_WD_SHORT})\b(?:\s*(?:,|and|&)+\s*(?:every\s+)?(?:{_WD}|{_WD_SHORT})\b)*"
-                   rf"|\b(?:on\s+)?{_WD}s\b(?:\s*(?:,|and|&)+\s*{_WD}s?\b)*")
+        m = t.take(rf"\b(?P<every>(?:(?:every|each)(?:\s?day)?|daily)\s+)?(?:from\s+)?(?P<a>{_WD_ANY})\s*(?:to|-|–|till|until|through|thru)\s*(?P<b>{_WD_ANY})")
         if m:
-            names = re.findall(rf"\b({_WD_SHORT})", m.group(0), re.I)
-            found["repeat_days"] = tuple(sorted({_weekday(n) for n in names}))
-        elif t.take(r"\b(?:every\s+|each\s+|on\s+)?week\s?days?\b"):
-            found["repeat_days"] = (0, 1, 2, 3, 4)
+            first, last = _weekday(m.group("a")), _weekday(m.group("b"))
+            if m.group("every") or t.take(r"\b(?:every\s?day|daily)\b"):
+                found["repeat_days"] = tuple(sorted({(first + i) % 7 for i in range((last - first) % 7 + 1)}))
+            else:
+                ask(f"Should that repeat every week? Then please ask again with \"every {WEEKDAYS[first]} to {WEEKDAYS[last]}\" and the time.", resumable=False)
+        elif (m := t.take(rf"\b(?:every|each)\s+{_WD_LIST}|\b(?:on\s+)?{_WD}s\b(?:\s*(?:,|and|&)+\s*{_WD}s?\b)*")):
+            found["repeat_days"] = tuple(sorted(_weekdays_in(m.group(0))))
+        elif (m := t.take(rf"\b(?:every\s+|each\s+|on\s+)?(?:week\s?|working\s+)days?\b(?:\s*(?:,|and|&)\s*(?P<more>{_WD_LIST}))?")):
+            found["repeat_days"] = tuple(sorted({0, 1, 2, 3, 4} | _weekdays_in(m.group("more") or "")))
         elif t.take(r"\b(?:every|each)\s+weekend\b|\b(?:on\s+)?weekends\b"):
             found["repeat_days"] = (5, 6)
-        elif t.take(r"\bevery\s?day\b|\beach\s+day\b|(?<!my )(?<!the )(?<!our )(?<!your )\bdaily\b"):
+        elif t.take(r"\bevery\s?day\b|\bonce\s+(?:a\s+day|daily)\b|\beach\s+day\b|(?<!my )(?<!the )(?<!our )(?<!your )\bdaily\b"):
             found["repeat_days"] = tuple(range(7))
         elif (m := t.take(rf"\b(?:every|each)\s+{_PART}\b")):
             found["repeat_days"], found["part"] = tuple(range(7)), m.group("part").lower()
+            if t.take(r"^.*?\x00\s*(?:and|&)\s+(?:every\s+)?(?:morning|afternoon|evening|night)\b"):
+                ask(_ONE_TIME_EACH, resumable=False)
         elif t.take(r"\b(?:every|each)\s+week\b|(?<!my )(?<!the )(?<!our )\bweekly\b"):
             found["repeat_days"] = ()  # which day? completed below
+    if except_days:
+        found["repeat_days"] = tuple(d for d in found.get("repeat_days", ()) if d not in except_days)
+        if not found["repeat_days"]:
+            ask(_UNSUPPORTED_REPEAT.format(what="with those exceptions"), resumable=False)
     repeating = "repeat_days" in found or "repeat_seconds" in found
-    if repeating and re.search(rf"\b(?:until|till)\b|\bfor\s+(?:the\s+)?(?:next\s+)?{_NUM}\s*(?:days?|weeks?|months?)\b", t.text, re.I):
+    if repeating and re.search(rf"\b(?:until|till)\b|\bfor\s+(?:the\s+)?(?:next\s+)?{_NUM}\s*(?:days?|weeks?|months?{'|hours?|hrs?|minutes?|mins?' if 'repeat_seconds' in found else ''})\b", t.text, re.I):
         ask(_UNSUPPORTED_REPEAT.format(what="with an end date (I can repeat it until you cancel it)"), resumable=False)
     if repeating:
-        t.take(r"\b(?:starting|beginning)(?:\s+from)?\b")
+        t.take(rf"\b(?:(?:starting|beginning)(?:\s+from)?|from(?=\s+(?:{_TOMORROW}|today|{_WD}|(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?[a-z]{{3}}|[a-z]{{3,9}}\s+\d)))\b")
+    elif not timer and re.search(rf"\bfor\s+(?:the\s+)?(?:next\s+)?{_NUM}\s*(?:days|weeks|months)\b", t.text, re.I):
+        ask("Do you want that once, or every day? Please ask again with the time, for example \"every day at 9 am\" "
+            "(I repeat it until you cancel it) or \"tomorrow at 9 am\".", resumable=False)
+
+    # "study from 5 to 7 pm", "5-7 pm": when the thing happens, not when to remind
+    t.keep(rf"\b(?:from|between)\s+{_HOUR}(?::\d\d)?\s*(?:[ap]\.?m\.?)?\s*(?:to|-|–|till|until|and)\s*{_HOUR}(?::\d\d)?\b(?:\s*[ap]\.?m\b)?"
+           r"|\b\d{1,2}(?::\d\d)?\s*(?:[ap]\.?m\.?)?\s*(?:to|-|–)\s*\d{1,2}(?::\d\d)?\s*[ap]\.?m\b")
+    if t.take(rf"\b(?:in\s+|for\s+)?{_NUM}(?:\s*(?:to|or)\s*|(?<=\d)\s*[-–]\s*(?=\d)){_NUM}\s*{_UNIT}"):  # "in 5 to 10 minutes"
+        ask(ASK_LENGTH if timer else ASK_WHEN)
 
     # "10 minutes before ..." depends on something we don't know
     if t.take(rf"\b{_DUR}\s+(?:before|prior\s+to|ahead\s+of|early)\b"):
@@ -239,17 +311,31 @@ def parse_time(text: str, *, timer: bool = False, bare: bool = False) -> tuple[P
 
     # Days
     days_seen = 0
-    for pattern, offset in ((r"\b(?:the\s+)?day\s+after\s+tomorrow\b", 2),
-                            (r"\b(?:tomorrow|tommorr?ow|tomorow|tmrw|tmr)(?:'s)?\b", 1),
+    # "prepare for monday meeting" names the meeting's day; "set an alarm for monday" the reminder's.
+    other_day = None
+    if not re.search(r"(?:^|\b(?:alarm|reminder|timer|remind\s+me|wake\s+me(?:\s+up)?))[\s\x00]*for\b", t.text, re.I):
+        other_day = t.keep(rf"\bfor\s+(?:{_WD}|{_TOMORROW}|\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH_RE}|{_MONTH_RE.replace('<mon>', '<mon2>')}\s+\d{{1,2}})\b")
+    while t.keep(rf"\b(?:{_TOMORROW}|today|tonight|{_WD})'s\b(?!\s+(?:at\s+)?\d)"):
+        pass
+    if not other_day:  # "submit tomorrow homework": a noun right after the day
+        other_day = t.keep(rf"(?<!\bme\s)(?<!\bon\s)(?<!\bthis\s)(?<!\bnext\s)(?<!\bcoming\s)(?<!\bafter\s)(?<!\bfrom\s)(?<!\bfor\s)(?<!\bthe\s)(?<!\bmy\s)(?<!\bour\s)(?<!\byour\s)(?<=[a-z]\s)"
+                           rf"(?:{_TOMORROW}|{_WD})(?=\s+(?!(?:at|by|to|in|on|for|about|with|from|before|after|around|and|or|as|because|please|if|when|so|via|regarding|"
+                           rf"morning|afternoon|evening|night|noon|midnight|early|late|itself|sharp|remind|every|each|{_HOUR}|half|quarter|{_MONTH_RE.replace('?P<mon>', '?:')})\b)[a-z]{{2,}})")
+    if t.take(rf"\b(?:on\s+)?(?:the\s+)?(?:\d(?:st|nd|rd|th)|first|second|third|fourth|last)\s+{_WD_ANY}(?:\s+of\b)?"
+              r"|\b(?:the\s+)?(?:end\s+of\s+(?:the\s+|this\s+|next\s+)?(?:month|week|year)|(?:month|week|year)[\s-]end)\b|\bnext\s+day\b"):
+        ask(_ASK_DAY)
+    for pattern, offset in ((rf"\b(?:the\s+)?day\s+after\s+{_TOMORROW}\b", 2),
+                            (rf"\b{_TOMORROW}(?:'s)?\b", 1),
                             (r"\btonight\b", 0), (r"\btoday\b", 0)):
         m = t.take(pattern, guard=True)
         if m:
             found["day_offset"], days_seen = offset, days_seen + 1
             if "tonight" in m.group(0).lower():
                 found["part"] = "night"
-    while (m := t.take(rf"\b(?:on\s+)?(?P<next>next\s+|this\s+|coming\s+)?(?P<wd>{_WD})\b|\bon\s+(?P<wds>{_WD_SHORT})\b", guard=True)):
-        found["weekday"], days_seen = _weekday(m.group("wd") or m.group("wds")), days_seen + 1
-        found["next_weekday"] = (m.group("next") or "").strip().lower() == "next"
+    while (m := t.take(rf"\b(?:on\s+)?(?P<next>next\s+|this\s+|coming\s+)?(?P<wd>{_WD})\b"
+                       rf"|(?:\b(?:on|this|coming|(?P<next2>next))\s+|(?<=\bme\s))(?P<wds>{_WD_SHORT})\b|(?<!\bin\s)\b(?P<wdt>{_WD_SHORT})\b(?=\s+(?:at\b|\d))", guard=True)):
+        found["weekday"], days_seen = _weekday(m.group("wd") or m.group("wds") or m.group("wdt")), days_seen + 1
+        found["next_weekday"] = (m.group("next") or m.group("next2") or "").strip().lower() == "next"
     m = t.take(r"\b(?:on\s+)?(?P<y>\d{4})-(?P<mo>\d{2})-(?P<d>\d{2})\b")
     if not m:
         m = (t.take(rf"\b(?:on\s+)?(?:the\s+)?(?P<d>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH_RE}\b(?:,?\s+(?P<y>\d{{4}}))?", guard=True)
@@ -260,20 +346,29 @@ def parse_time(text: str, *, timer: bool = False, bare: bool = False) -> tuple[P
         found["day"] = _calendar_day(int(g["d"]), month, int(g["y"]) if g.get("y") else None)
         if not found["day"]:
             ask("That date doesn't exist. Which day did you mean?")
-    elif (m := t.take(r"\bon\s+the\s+(?P<d>\d{1,2})(?:st|nd|rd|th)\b")):
+        elif found.get("weekday") == found["day"].weekday():  # "monday 11 january" is one day
+            found.pop("weekday")
+            found.pop("next_weekday")
+            days_seen -= 1
+    elif (m := t.take(r"(?:\bon\s+(?:the\s+)?|(?<=\bme\s)|^(?:the\s+)?)(?P<d>\d{1,2})(?:st|nd|rd|th)\b(?:\s+(?:of\s+)?this\s+month\b)?(?=\s*(?:$|[,.!?\x00]|at\b|to\b|by\b|\d|morning|evening|night))")):
         found["day"], days_seen = _calendar_day(int(m.group("d")), None, None), days_seen + 1
         if not found["day"]:
             ask("That date doesn't exist. Which day did you mean?")
-    if t.take(r"\b(?:on\s+)?\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b"):
+    if t.take(r"\b(?:on\s+)?\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b|\bon\s+\d{1,2}\.\d{1,2}\b|\b\d{1,2}\.\d{1,2}\.\d{2,4}\b"):
         ask("Which date is that? Please use the month's name, for example \"5 March at 6 pm\".")
-    if t.take(r"\b(?:next\s+(?:week|month|year)|(?:this|next|on\s+the)\s+weekend|in\s+(?:an?|\d+)\s+(?:months?|years?))\b"):
-        ask("Which day should I remind you, and at what time?")
+    if t.take(r"\b(?:next\s+(?:week|month|year)|(?:this|next|on\s+the)\s+weekend|(?:in|after)\s+(?:an?|\d+)\s+(?:months?|years?)"
+              r"|on\s+(?:\w+\s+)?(?:birthday|anniversary|diwali|holi|eid|christmas|navratri|dussehra|uttarayan|new\s+year(?:'s)?(?:\s+(?:day|eve))?))\b"):
+        ask(_ASK_DAY)
+    if other_day and not days_seen and not repeating and "delta" not in found:
+        ask("Should I remind you today, or on another day? Please say the day and the time.")
     if days_seen > 1 and not repeating:
         ask("I can set one day at a time. Which day and time should I use for this one?")
 
-    # Part of the day: "in the morning", "this evening", "tomorrow morning", "at night"
-    lead = r"(?:in\s+the\s+|this\s+|at\s+|\x00\s*)" + ("?" if bare else "")
-    m = t.take(rf"\b{lead}{_PART}\b" if bare else rf"(?:\b(?:in\s+the|this|at)\s+|\x00\s*){_PART}\b")
+    # Part of the day: "in the morning", "this evening", "tomorrow morning", "7 in morning", "morning 7 o'clock"
+    early = r"(?:early\s+|late\s+)?"
+    m = (t.take(rf"(?:\b(?:in\s+(?:the\s+)?|this\s+|at\s+)|\x00\s*){early}{_PART}\b")
+         or t.take(rf"(?<=\d)\s+{early}{_PART}\b") or t.take(rf"(?<!good )\b{early}{_PART}(?=\s+(?:at\s+)?\d)")
+         or (t.take(rf"\b{early}{_PART}\b") if bare else None))
     if m:
         found["part"] = m.group("part").lower()
         if re.match(r"\s*this", m.group(0), re.I):
@@ -281,6 +376,9 @@ def parse_time(text: str, *, timer: bool = False, bare: bool = False) -> tuple[P
 
     # Clock times
     clocks: list[tuple[int, int, bool]] = []
+    m = t.take(r"(?:\bat\s+|^\s*)(?P<h>1[3-9]|2[0-3])(?P<m>[0-5]\d)\b(?!\s*(?:rs|rupees|\w*meters?|people))")  # "at 1900"
+    if m:
+        clocks.append((int(m.group("h")), int(m.group("m")), True))
     for pattern in _CLOCKS:
         start = 0
         while (m := pattern.search(t.text, start)):
@@ -301,6 +399,18 @@ def parse_time(text: str, *, timer: bool = False, bare: bool = False) -> tuple[P
         if value:
             clocks.append(value)
             t.text = ""
+    if not clocks and "delta" not in found and (days_seen or repeating or found.get("part")):
+        # "alarm for tomorrow 6", "today evening 5 to call", "every evening 5 30"
+        m = re.search(rf"\x00\s*(?P<h>{_HOUR})(?:[.:\s](?P<m>[0-5]\d))?(?=\s*(?:$|[,.!?\x00]|to\b))", t.text, re.I)
+        if m and (value := _clock(m)):
+            clocks.append(value)
+            t.cut(m)
+    if timer and len(clocks) == 1 and not re.search(r"\d\s*[ap]\.?m\b|\bat\b|o'?\s?clock|noon|night|half|quarter", text, re.I) and not found.get("part") and not days_seen:
+        hour, minute, _ = clocks.pop()
+        if minute:
+            ask(ASK_LENGTH)  # "1:30" may be a length or a clock time
+        else:
+            found["number"] = hour
     if len(clocks) > 1:
         ask("I can set one time per reminder. Which time should I use for this one?")
     elif clocks:
@@ -311,8 +421,20 @@ def parse_time(text: str, *, timer: bool = False, bare: bool = False) -> tuple[P
             else:
                 ask(ASK_WHEN)
 
-    rest = re.sub(r"\s+", " ", t.text.replace("\x00", " ")).strip()
-    return Parsed(timer=timer, **found), rest
+    # Time words nobody claimed mean we may have misunderstood: ask, don't guess.
+    loose = [m for m in re.finditer(r"[a-z']+", t.text, re.I) if not _NOT_A_TRIGGER.search(t.text[:m.start()])]
+    names = [m.group(0).lower() for m in loose]
+    if (any(get_close_matches(n, WEEKDAYS + ["tomorrow"], 1, 0.8) for n in names if len(n) > 4)
+            or re.search(rf"\b(?:every|each)\s+(?:\w+\s+)?(?:week|month|year|day|night|morning|evening|hour|minute|{_WD_ANY})\b"
+                         r"|\b(?:fortnight|weekends?|january|february|april|june|july|august|september|october|november|december)\b"
+                         r"|\b\d{1,2}(?:st|nd|rd|th)\b(?=\s*(?:$|[,.!?\x00]|(?:of|this|and|at|to)\b))", t.text, re.I)):
+        ask("I'm not sure about the day. Please say it like \"on Monday at 6 pm\" or \"every Monday and Friday at 6 pm\".")
+    found["vague"] = not found.get("part") and bool(re.search(rf"(?<!good )\b{_PART}\b", t.text, re.I))
+    return Parsed(timer=timer, **found), t.rest()
+
+
+def _weekdays_in(text: str) -> set[int]:
+    return {_weekday(n) for n in re.findall(rf"\b({_WD_SHORT})", text, re.I)}
 
 
 def _weekday(name: str) -> int:
@@ -340,38 +462,51 @@ def _calendar_day(day: int, month: Optional[int], year: Optional[int]) -> Option
 
 # ─── Is this a reminder request? ─────────────────────────────────────────────
 
-_FILLER = re.compile(r"^(?:(?:um+|uh+|hey|hi|ok|okay|so|please|just|covemind|jarvis|and|then|also|can you|could you|"
+_FILLER = re.compile(r"^(?:(?:um+|uh+|hey|hi|ok|okay|so|please|just|covemind|jarvis|and|then|also|can you|could you|ist|again|of|"
                      r"would you|will you|i need to|i have to|i must|i want to|i've got to|i gotta|to|that|about)\b[\s,:.-]*)+", re.I)
 _TRIGGER = re.compile(r"\b(?:remind\s+me|don'?t\s+let\s+me\s+forget|wake\s+me(?:\s+up)?)\b", re.I)
 _TIMER = re.compile(
-    rf"^(?!(?:the|my)\b)(?:(?:set|start|create|add|make|put|begin|give|i\s+need|i\s+want|need)\s+(?:me\s+)?(?:up\s+|on\s+)?)?"
-    rf"(?:(?:an?|another|the|my|new|quick|daily|repeating|recurring|{_DUR}(?:[\s-]+[a-z]+)?)[\s-]+)*?(?P<kind>timer|alarm|reminder)\b(?!s)", re.I)
+    rf"^(?!(?:the|my)\b)(?:(?:set|start|create|add|make|put|begin|run|schedule|give|i\s+need|i\s+want|need)\s+(?:me\s+)?(?:up\s+|on\s+)?)?"
+    rf"(?:(?:(?:an?|my|another)\s+[a-z]+(?=\s+(?:timer|alarm)\b)|an?|one|another|the|my|new|quick|daily|repeating|recurring|{_DUR}(?:[\s-]+[a-z]+)?)[\s-]+)*?(?:(?:countdown|cooking|egg|pomodoro|study|break|tea|workout|kitchen|daily)\s+)?"
+    r"(?P<kind>timer|alarm|reminder)\b(?!\s+(?:app|application|script|program|function|component|widget|button|feature|page|email|code|in\s+(?:python|javascript|java|html|react|excel))\b)", re.I)
 # Questions, memory recall and requests about existing reminders are not new reminders.
 _NOT_NEW = re.compile(
-    r"\bremind\s+me\s+(?:why|what|who|whose|how|where|which|when|whether|if|of)\b"
-    r"|\b(?:do\s+not|don'?t|never|stop|didn'?t|did\s+not|did\s+you|why)\b[^.]{0,20}\bremind"
+    r"\bremind\s+me\s+(?:why|what|who|whose|how|where|which|when|whether|if)\b"
+    r"|\b(?:forgot|failed|supposed)\s+to\s+remind\b|\b(?:do\s+not|don'?t|never|stop|didn'?t|did\s+not|did\s+you|why)\b[^.]{0,20}\bremind"
     r"|^(?:how|why|what|who|explain|describe|tell\s+me|show|list|check|cancel|delete|remove|stop|clear|when)\b", re.I)
+
+
+_OTHER_COMMAND = re.compile(r"^(?:add|put|open|check|search|find|play|send|write|translate|delete|show|get|give|summari[sz]e|create|type)\b", re.I)
+_TODO_NOTE = re.compile(r"^(?:add|put|write|note)\b[^:]*\b(?:list|to-?\s?dos?|notes?)\b\s*[:-]", re.I)
 
 
 def has_second_job(text: str) -> bool:
     """"check the weather and remind me at 6": more than a reminder, so one rule can't do it all."""
+    if _TODO_NOTE.match(text.strip()):
+        return False  # "add to my to-do list: remind me to ..." is one to-do
     trigger = _TRIGGER.search(text)
-    return bool(trigger and re.search(r"\w\s+(?:and|then|also)\s+(?:please\s+)?$", text[:trigger.start()], re.I))
+    text = _FILLER.sub("", text) if not trigger else text
+    before = _FILLER.sub("", text[:trigger.start()]) if trigger else ""
+    if re.match(r"\W*(?:\w+\W+){0,3}?i(?:'ve\s+got\s+to|\s+have\s+to|\s+need\s+to|\s+must|\s+want\s+to|\s+gotta)\b", text, re.I) and before:
+        # "i have to send the report at 5, remind me": the verb is the thing to remember
+        return bool(re.search(r"\w\s+(?:and|then|also)\s+(?:please\s+)?$", before, re.I))
+    return bool(re.search(r"\w\s+(?:and|then|also)\s+(?:please\s+)?$", before, re.I) or _OTHER_COMMAND.match(before)
+                or re.search(r"\w\s*(?:,|\b(?:and|then))\s*(?:please\s+)?(?:set|start)\s+(?:an?\s+)?(?:\w+\s+)?(?:timer|alarm|reminder)\b", text, re.I))
 
 
 def parse_reminder(text: str) -> Optional[Parsed]:
     """Understand "remind me ...", "set a timer ...", "wake me up ...". None when it isn't one."""
     clean = re.sub(r"[’‘`]", "'", text).strip()
     body = _FILLER.sub("", clean)
-    if not body or _NOT_NEW.search(body) or has_second_job(clean):
+    if not body or _NOT_NEW.search(body) or _TODO_NOTE.match(clean) or has_second_job(clean):
         return None
     trigger, timer = _TRIGGER.search(clean), _TIMER.match(body)
     if not trigger and not timer:
         return None
 
     kind = (timer.group("kind").lower() if timer else "")
-    parsed, _ = parse_time(body, timer=kind == "timer" or bool(timer and re.match(r".*?\bfor\b", body[timer.end("kind"):], re.I)))
-    if trigger and not parsed.has_time and re.search(r"\bremind\s+me\s+(?:again\s+)?about\b", body, re.I):
+    parsed, _ = parse_time(body, timer=kind == "timer" or bool(timer and re.match(rf"\s*(?:for\s+)?{_DUR}", body[timer.end("kind"):], re.I)))
+    if trigger and not parsed.has_time and re.search(r"\bremind\s+me\s+(?:again\s+)?(?:about|of)\b", body, re.I):
         return None  # "remind me about our last chat" may be a memory question: let the AI decide
 
     # Title: the words after the trigger, or before it ("pay the bill on friday, remind me").
@@ -390,22 +525,32 @@ def parse_reminder(text: str) -> Optional[Parsed]:
 
 def _tidy(text: str) -> str:
     text = _FILLER.sub("", text.strip(" ,.;:!?-"))
-    text = re.sub(r"(?:\s+|^)(?:please|for me|at|on|in|for|and|sharp|from|starting)$", "", text.strip(" ,.;:!?-"), flags=re.I)
+    text = re.sub(r"(?:\s+|^)(?:please|for me|and|sharp|ist)$", "", text.strip(" ,.;:!?-"), flags=re.I)
     return text.strip(" ,.;:!?-")[:200]
 
 
-_ANSWER_WORDS = re.compile(r"\b(?:at|in|the|on|it|its|it's|is|make|set|do|ok|okay|yes|yeah|please|um+|uh+|for|around|"
+_ANSWER_WORDS = re.compile(r"\b(?:ji|bhai|bro|yaar|maybe|no|thanks?|thank\s+you|you|actually|sorry|sir|then|that's|would|be|good|fine|well|ist|of|from|starting|at|in|the|on|it|its|it's|is|make|set|do|ok|okay|yes|yeah|please|um+|uh+|for|around|"
                            r"about|sharp|i|mean|meant|said|time|one|o'?clock|early|late|every)\b", re.I)
 
 
 def parse_answer(pending: Parsed, text: str) -> Optional[Parsed]:
     """Complete a pending reminder with a short answer such as "9 in the morning". None if it isn't one."""
+    if pending.number and (m := re.fullmatch(rf"\W*(?:in\s+)?(?P<unit>seconds?|secs?|minutes?|mins?|hours?|hrs?)\b(?:\s+please)?\W*", text, re.I)):
+        text = f"{pending.number} {m.group('unit')}"
+    if pending.timer and (m := re.fullmatch(r"\W*(\d{1,3})(?:\s+please)?\W*", text)) and int(m.group(1)):
+        return replace(pending, question=None, number=int(m.group(1)))
+    text = re.sub(r"^\W*(?:(?:around|about|maybe|by)\s+)+", "", text, flags=re.I)
+    m = re.fullmatch(rf"\W*(?:(?:it's|its|in|at|the)\s+)*{_AMPM}(?:\s+please)?\W*", text, re.I)
+    if m and pending.clock and not pending.clock[2]:
+        hour, minute, _ = pending.clock
+        return replace(pending, question=None, vague=False,
+                       clock=(hour % 12 + (12 if m.group("ap").lower().startswith("p") else 0), minute, True))
     answer, rest = parse_time(text, timer=pending.timer, bare=True)
     if not answer.has_time or _ANSWER_WORDS.sub("", rest).strip(" ,.;:!?-"):
         return None
     new = {k: v for k, v in vars(answer).items()
-           if v not in (None, False) and k not in ("title", "timer", "wake", "resumable")}
-    merged = replace(pending, question=None, resumable=answer.resumable, **new)
+           if v is not None and v is not False and k not in ("title", "timer", "wake", "resumable")}  # 0 is Monday / today
+    merged = replace(pending, **{"question": None, "number": None, "vague": False, **new}, resumable=answer.resumable)
     if any(k in new for k in ("day", "day_offset", "weekday")):  # a new day replaces the old one
         merged = replace(merged, **{k: new.get(k) for k in ("day", "day_offset", "weekday")},
                          next_weekday=bool(new.get("next_weekday")))
@@ -463,6 +608,8 @@ def resolve(p: Parsed, now: Optional[datetime] = None) -> Schedule:
             day += timedelta(days=7)
 
     if p.clock is None:
+        if p.number:
+            return Schedule(question=f"Is that {p.number} minutes, {p.number} seconds or {p.number} hours?")
         if p.timer:
             return Schedule(question=ASK_LENGTH)
         if p.part:
@@ -484,12 +631,15 @@ def resolve(p: Parsed, now: Optional[datetime] = None) -> Schedule:
             hour, certain = hour % 12, True
         if not certain:
             return Schedule(question=_ask_am_pm(hour, minute))
-        start = max(now, datetime.combine(day, datetime.min.time())) if day else now
+        # A second earlier, because "midnight on that day" itself counts
+        start = max(now, datetime.combine(day, datetime.min.time()) - timedelta(seconds=1)) if day else now
         return Schedule(next_on_days(days, hour, minute, start), {"days": list(days)})
 
     def at(d: date, h: int) -> datetime:
         return datetime(d.year, d.month, d.day, h, minute) + timedelta(days=extra)
 
+    if not certain and p.vague:
+        return Schedule(question=_ask_am_pm(hour, minute))
     if not certain:
         if day in (None, today):
             # "at 6" means the next 6 o'clock still to come today. An alarm at lunchtime "for 6" is more
@@ -539,7 +689,8 @@ def read_when(text: str) -> Schedule:
     """Resolve the `when` text given to the reminder tool (our own format or the AI's wording)."""
     text = (text or "").strip()
     try:
-        exact = datetime.fromisoformat(text) if len(text) > 10 else None
+        # Not "...Z": usually the AI's sloppy way of writing local time, hours off outside the UK.
+        exact = datetime.fromisoformat(text) if len(text) > 10 and not text.upper().endswith("Z") else None
     except ValueError:
         exact = None
     if exact:
@@ -548,7 +699,10 @@ def read_when(text: str) -> Schedule:
         if exact <= now_local():
             return Schedule(question=f"{describe(exact)} has already passed. When should I remind you?")
         return Schedule(exact)
-    return resolve(parse_time(text, bare=True)[0])
+    parsed, rest = parse_time(text, bare=True)
+    if not parsed.question and _ANSWER_WORDS.sub("", rest).strip(" ,.;:!?-"):
+        return Schedule(question=ASK_WHEN)  # part of it wasn't understood
+    return resolve(parsed)
 
 
 # ─── Saying it back ──────────────────────────────────────────────────────────

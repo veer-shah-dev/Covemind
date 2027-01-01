@@ -11,7 +11,7 @@ import pytest
 
 from core import reminder_time
 from core.brain.assistant_orchestrator import AssistantOrchestrator
-from core.brain.task_model import ExecutionContext
+from core.brain.task_model import AssistantTask, ExecutionContext, TaskStatus, current_execution_context
 from core.brain.tool_router import ToolRouter
 from tools import everyday_tools as et
 
@@ -110,9 +110,13 @@ def test_second_job_is_never_dropped_silently(assistant):
 
 @pytest.mark.parametrize("request_, path", [
     ("Delete test_notes.txt safely.", "test_notes.txt"),
-    ("delete the file named budget", "budget"),
+    ("delete the file named budget 2024.xlsx", "budget 2024.xlsx"),
+    ("delete C:\\Users\\me\\my notes.txt", "C:\\Users\\me\\my notes.txt"),
+    ("kindly delete report.txt", "report.txt"),
+    ("delete the file named budget", None),  # without the ending it could be a whole folder
     ('delete "my old notes.txt"', "my old notes.txt"),
     ("delete all files in downloads", None),
+    ("delete C:\\Users\\me\\v1.2 files", None),
     ("delete my notes", None),
     ("delete the second paragraph from essay.docx", None),
 ])
@@ -128,6 +132,73 @@ def test_tool_asks_instead_of_guessing():
     for args in ({}, {"when": "every day at nine"}, {"when": "someday"}, {"when": "2001-01-01 10:00"}, {"trigger_in_seconds": -5}):
         result = et.create_reminder_or_timer(title="x", **args)
         assert result["success"] is False and result["error"].endswith("?") or "For example" in result["error"], args
+
+
+def test_stop_reaches_a_running_task_even_while_a_question_is_open(assistant):
+    _say(assistant, "remind me to call mom")
+    ctx = ExecutionContext(session_id="s1")
+    task = AssistantTask(task_id="t1", user_request="long job", session_id="s1")
+    token = current_execution_context.set(ctx)
+    try:
+        assistant.active_task = task
+        task.transition_to(TaskStatus.EXECUTING)
+    finally:
+        current_execution_context.reset(token)
+    assert _say(assistant, "stop") == "Okay, I've stopped the active task."
+    assert task.status == TaskStatus.CANCELLED
+    assert assistant._pending_reminders == {}  # a later "9 pm" must not set it after all
+
+
+def test_every_night_at_12_starts_tonight(rang):
+    result = et.create_reminder_or_timer(title="door", when="every day at 12 at night")
+    assert 0 < result["trigger_in_seconds"] <= 86400
+    step = AssistantOrchestrator()._plan_reminder("remind me every night at 12 to lock the door")
+    result = et.create_reminder_or_timer(**step.input_variables)
+    assert 0 < result["trigger_in_seconds"] <= 86400
+
+
+def test_alarm_reply_is_honest_about_sleep(assistant):
+    assert "can't ring" in _say(assistant, "set an alarm for 6 am tomorrow")
+
+
+def test_repeat_keeps_its_clock_time_after_changing_time_zone(rang):
+    """Set at 9 PM in India, next rung in London: still 9 PM, not 3:30 PM."""
+    india_9pm_seen_in_london = datetime.now().replace(hour=15, minute=30, second=0, microsecond=0) - timedelta(days=1)
+    et._save_reminders([{"reminder_id": "rem_x", "title": "pills", "message": "pills", "status": "pending", "at": [21, 0],
+                         "repeat": {"days": list(range(7))}, "trigger_epoch": india_9pm_seen_in_london.timestamp()}])
+    et._trigger_reminder_action("rem_x", "pills", "pills")
+    due = _local(et._load_reminders()[0])
+    assert (due.hour, due.minute) == (21, 0) and due > datetime.now()
+
+
+def test_damaged_reminder_file_is_kept_not_overwritten(rang):
+    et.REMINDERS_FILE.write_text('[{"title": "exam"', encoding="utf-8")
+    et.create_reminder_or_timer(title="tea", trigger_in_seconds=600)
+    assert [r["title"] for r in et._load_reminders()] == ["tea"]
+    assert "exam" in next(et.REMINDERS_FILE.parent.glob("*.corrupt-*")).read_text(encoding="utf-8")
+
+
+def _locked(*args, **kwargs):
+    raise PermissionError("held by antivirus")
+
+
+def test_locked_file_never_loses_reminders(rang, monkeypatch):
+    et.create_reminder_or_timer(title="exam", trigger_in_seconds=600)
+    monkeypatch.setattr(et.time, "sleep", lambda s: None)
+    with monkeypatch.context() as m:
+        m.setattr(Path, "read_text", _locked)
+        result = et.create_reminder_or_timer(title="tea", trigger_in_seconds=600)
+    assert result["success"] is False and "couldn't save" in result["error"]
+    assert [r["title"] for r in et._load_reminders()] == ["exam"] and len(et._active_timer_threads) == 1
+
+
+@pytest.mark.parametrize("broken", ["_save_reminders", "_load_reminders"])
+def test_reminder_rings_even_if_the_file_cannot_be_used(rang, monkeypatch, broken):
+    rid = et.create_reminder_or_timer(title="tea", trigger_in_seconds=600)["reminder_id"]
+    with monkeypatch.context() as m:
+        m.setattr(et, broken, _locked)
+        et._trigger_reminder_action(rid, "tea", "tea")
+    assert rang == [("tea", "tea")]
 
 
 def test_one_time_reminder_rings_once(rang):
