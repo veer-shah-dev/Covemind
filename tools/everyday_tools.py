@@ -378,8 +378,12 @@ def _with_when_text(record: Dict[str, Any]) -> Dict[str, Any]:
         return record
 
 
+_rang_unsaved: set[str] = set()  # rang, but the file doesn't know yet: a restore must not ring them again
+
+
 def _finish_later(reminder_id: str) -> None:
     """It rang while its file was locked: try again to mark it done or plan its next repeat, without ringing twice."""
+    _rang_unsaved.add(reminder_id)
     timer = threading.Timer(_MAX_WAIT_SECONDS, _trigger_reminder_action, (reminder_id, "", ""), {"already_rang": True})
     timer.daemon = True
     timer.start()
@@ -402,11 +406,12 @@ def _trigger_reminder_action(reminder_id: str, title: str, message: str, already
                 # "at" keeps 9 PM at 9 PM when the PC's time zone or the clocks change
                 hour, minute = record.get("at") or (due.hour, due.minute)
                 last = due.replace(hour=hour, minute=minute) if record["repeat"].get("days") else due
-                next_due = reminder_time.next_repeat(record["repeat"], last, now).timestamp()
+                next_due = reminder_time.next_repeat(record["repeat"], last, max(now, due)).timestamp()
                 _set_due(record, next_due)
             else:
                 record["status"] = "triggered"
             _save_reminders(reminders)
+            _rang_unsaved.discard(reminder_id)
             if record.get("repeat"):
                 _schedule(reminder_id, record.get("title", title), record.get("message") or record.get("title", title), next_due)
     except OSError as e:  # file locked or disk full: ringing matters more than the bookkeeping
@@ -571,7 +576,7 @@ def restore_pending_reminders_on_startup() -> Dict[str, int]:
                 continue
 
             reminder_id = r.get("reminder_id")
-            if not reminder_id or reminder_id in _active_timer_threads:
+            if not reminder_id or reminder_id in _active_timer_threads or reminder_id in _rang_unsaved:
                 continue
 
             title = r.get("title", "Reminder")
@@ -973,9 +978,10 @@ def _find_todo(items: list[dict], item_id: str, words: str) -> tuple[Optional[di
     key = (item_id or words or "").strip().lower()
     if key:
         names = [(i, {str(i.get("title", "")).lower(), str(i.get("content", "")).lower()}) for i in items]
-        found = ([i for i, n in names if key in n]
-                 or [i for i, n in names if any(re.search(rf"(?<!\w){re.escape(key)}(?!\w)", t) for t in n)]
-                 or [i for i, n in names if len(key) > 2 and any(key in t for t in n)])
+        found = [i for i, n in names if key in n]
+        if not key.isdigit():  # "todo 2" is not "buy 2 pens"; "bill" may be "bills", but "app" is not "apply"
+            found = (found or [i for i, n in names if any(re.search(rf"(?<!\w){re.escape(key)}(?!\w)", t) for t in n)]
+                     or [i for i, n in names if len(key) > 3 and any(re.search(rf"(?<!\w){re.escape(key)}", t) for t in n)])
         found = [i for i in found if i.get("status") != "completed"] or found
         if len(found) == 1 or len({str(i.get("content") or i.get("title")).lower() for i in found}) == 1:  # the same thing twice
             return found[0], None
@@ -1386,6 +1392,7 @@ def compose_and_launch_message(
         elif chan == "whatsapp":
             # Only a full international number works; otherwise WhatsApp asks the user to choose the chat.
             digits = re.sub(r"\D", "", clean_recipient.replace("(0)", ""))
+            digits = re.sub(r"^910(?=\d{10}$)", "91", digits)  # "+91 098765 43210"
             full_number = digits if re.fullmatch(r"[1-9][0-9]{10,14}", digits) else ""
             url_opened = f"https://wa.me/{full_number}?text={body_enc}"
             try:

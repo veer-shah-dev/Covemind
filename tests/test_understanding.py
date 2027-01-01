@@ -29,7 +29,12 @@ def _plan(text):
     "mute the volume at 6 pm", "when the movie starts, mute the volume", "i told you not to open settings", "i can't open settings",
     "i told you not to write an email to rahul", "i said don't add a todo", "why can't i add a todo", "delete everything from my todo list",
     "complete my to-do list", "i told you not to list files", "copy this to my clipboard", "copy hello to clipboard and open notepad",
-    "weather in new delhi and mumbai", "good weather for cricket", "weather for my trip to goa",
+    "weather in new delhi and mumbai", "whats the weather in Surat and in Rajkot", "yesterday the weather in delhi was awful", "weather for my trip to goa",
+    "make a todo app in python", "add milk to my list and eggs to my todo", "remove the last item from my todo list", "take time off my todo list",
+    "show my todo list and add milk", "copy my phone number to clipboard", "find files named report and open it", "find files larger than 1 gb",
+    "list files in my college folder", "organize my photos folder", "organize my downloads but don't touch pdfs", "delete report.txt and notes.txt",
+    "delete report.txt if it is empty", "weather in surat, open notepad", "send the weather in surat to rahul", "write an email validation regex",
+    "draft an email to rahul and priya", "open notepad at 6 pm", "set a timer for 25 minutes and mute the volume", "remind me to call nani at 7 pm instead",
     "create a file called shopping.txt with milk and eggs",  # the AI writes the real contents, not a made-up list
 ])
 def test_stories_and_writing_tasks_start_no_action(text):
@@ -91,6 +96,19 @@ def test_times_that_were_dropped_or_taken_back(monkeypatch):
     assert ask("remind me to read chapter 5. 10 pm").when == datetime(2027, 1, 1, 22, 0)
     assert ask("remind me at 5 pm and 7 pm to take pills").question
     assert not ask("remind me at 5 pm to call mom, never mind").when
+    for text in ("exam on 5 jan, remind me on 4 jan at 8 pm", "remind me to call mom at 5 pm and remind me to buy milk tomorrow",
+                 "remind me tomorrow morning 7 to 8 for walk", "remind me from 5 jan to 10 jan at 9 am", "remind me at 9 pm to pay bill due on 10th",
+                 "remind me every monday and also on 5 jan at 6 pm", "remind me at 9 am and at night for tablet", "remind me sunday after this one at 8 am",
+                 "remind me to check oven in 10 mins and call mom tomorrow", "set 5 min timer for maggi, 10 min timer for egg",
+                 "remind me at 6 pm wait no", "remind me at 6 pm, scratch that"):
+        assert ask(text).question, text
+    for text, when in (("remind me at 6 pm to pay rent so i don't forget it", (1, 18, 0)), ("remind me on monday at 10 am to call jio and cancel it", (4, 10, 0)),
+                       ("remind me 5 tarikh ko 10 am to pay emi", (5, 10, 0)), ("remind me at 10 to 6 to call", (1, 17, 50)),
+                       ("remind me on 4 jan at 8 pm to pay the fee by 5 jan", (4, 20, 0))):
+        assert ask(text).when == datetime(2027, 1, *when), text
+    tomorrow = reminder_time.parse_reminder("remind me tomorrow at midnight to call")
+    assert reminder_time.resolve(reminder_time.parse_answer(tomorrow, "start of the day")).when == datetime(2027, 1, 2, 0, 0)
+    assert reminder_time.parse_answer(tomorrow, "start of sunday") is None  # another day: not ours to guess
     midnight = reminder_time.parse_answer(reminder_time.parse_reminder("remind me to lock the door"), "at midnight")
     assert reminder_time.resolve(midnight).question or reminder_time.resolve(midnight).when == datetime(2027, 1, 2, 0, 0)
 
@@ -462,14 +480,15 @@ def test_the_right_words_reach_the_tool(text, args):
 
 def test_only_the_todo_that_is_meant_is_completed_or_deleted(monkeypatch):
     items = [{"item_id": f"todo_{i}", "title": t, "content": t, "status": "pending", "category": "todo"}
-             for i, t in enumerate(["pay electricity bill", "gym", "pay phone bill"])]
+             for i, t in enumerate(["pay electricity bill", "gym", "pay phone bill", "buy 2 pens", "apply for job"])]
     monkeypatch.setattr(everyday_tools, "_load_todos", lambda: items)
     monkeypatch.setattr(everyday_tools, "_save_todos", lambda i: None)
     manage = everyday_tools.manage_personal_notes_and_todos
     assert not manage("complete", item_id="i")["success"]
-    assert "Which one" in manage("delete", item_id="bill")["error"] and len(items) == 3
-    assert manage("complete", item_id="gym")["success"] and [i["status"] for i in items] == ["pending", "completed", "pending"]
-    assert manage("delete", item_id="phone bill")["success"] and [i["title"] for i in items] == ["pay electricity bill", "gym"]
+    assert "Which one" in manage("delete", item_id="bill")["error"] and len(items) == 5
+    assert not manage("complete", item_id="2")["success"] and not manage("delete", item_id="app")["success"]
+    assert manage("complete", item_id="gym")["success"] and [i["status"] for i in items] == ["pending", "completed", "pending", "pending", "pending"]
+    assert manage("delete", item_id="phone bill")["success"] and [i["title"] for i in items] == ["pay electricity bill", "gym", "buy 2 pens", "apply for job"]
 
 
 def test_an_answer_never_completes_an_older_question():

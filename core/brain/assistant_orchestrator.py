@@ -124,33 +124,39 @@ _NO_CITY = set("""a an the my our your this that these those it i we you he she 
  beautiful awful terrible horrible pleasant perfect crazy weird cold hot warm cool rainy sunny cloudy windy humid foggy today todays tonight tomorrow tomorrows now right next
  week weekend day days morning afternoon evening night monday tuesday wednesday thursday friday saturday sunday hello hi hey ok okay please pls check show get tell give
  what whats how hows when current local live outside here there report reports update updates forecast info app news channel website and or but not so if about for in on at of
- kaisa kaise kya hai ho rahega batao bata dikhao aaj kal parso ka ki ke teh dear bro yaar any some weather mausam hourly temperature rain raining snow wind sucks
- very really too getting improve change changed looking looks been do does know can could want need see tmrw tmr after later before am pm city area place town""".split())
+ kaisa kaise kya hai ho rahega batao bata dikhao aaj kal parso ka ki ke teh dear bro bhai yaar any some weather mausam hourly temperature rain raining snow wind sucks
+ very really too getting improve change changed looking looks been do does know can could want need see tmrw tmr after later before am pm city area place town
+ january february march april may june july august september october november december winter summer monsoon spring autumn season celsius fahrenheit degrees detail details
+ hindi english gujarati home abhi rn tonite one two three four five six seven eight nine ten hours hour minutes running walking swimming playing jogging outdoor outdoors wedding
+ picnic party match cricket trip travel never mind to also just search google duckduckgo web online internet use using give find out clock oclock""".split())
 
 
 def _weather_city(text: str) -> Optional[str]:
     """The place a weather question is about, "" for the user's own city, None when the AI has to work it out."""
     text = re.sub(r"[\u2019']s\b", "s", re.sub(r"\s+", " ", text)).strip().rstrip("?!. ")
+    text = re.sub(rf"\b{reminder_time._TOMORROW}\b", "tomorrow", text, flags=re.I)
     text = re.sub(r"\b(?:the )?(?:city|town|village) of ", "", text, flags=re.I)
     text = re.sub(r"\bweather ?[,:-] ?", "weather ", text, flags=re.I)
     letter = r"[^\W\d_]"
-    stop = (r"(?=\s*(?:$|[?!;\d]|(?<!\bst)\.|,?\s(?:in|at|for|on|today|tomorrow|tonight|now|day|right|this|next|please|pls|and|or|vs|versus|during|over|from|like|going|will|is|by|so|if"
-            r"|when|ka|ki|ke)\b))")
-    # "good weather for cricket", "fine for a picnic": what follows "for" is no place there
-    before = "in|at|of" if re.search(r"\b(?:good|bad|nice|fine|ok|okay|safe|right|great|perfect)\b", text, re.I) else "in|for|at|of"
-    for m in re.finditer(rf"\b(?:{before})\s+({letter}(?:{letter}|[\s,.\-])*?){stop}", text, re.I):
-        place = m.group(1).strip(" ,-")
-        if place.split()[0].lower() not in _NO_CITY:
-            second = re.match(r",?\s(?:and|or|vs|versus)\s(\w+)", text[m.end():], re.I)
-            return None if second and second.group(1).lower() not in _NO_CITY else place
+    stop = (r"(?=\s*(?:$|[?!;\d]|(?<!\bst)\.|,?\s(?:in|at|for|on|to|today|tomorrow|tonight|now|day|right|this|next|please|pls|and|or|vs|versus|then|but|during|over|from|like|going|will"
+            r"|is|was|were|by|so|if|when|instead|ka|ki|ke)\b))")
+    place = ""
+    for before in ("in|at|of", "for"):
+        for m in re.finditer(rf"\b(?:{before})\s+({letter}(?:{letter}|[\s,.\-])*?){stop}", text, re.I):
+            if m.group(1).split()[0].strip(",.-").lower() not in _NO_CITY:
+                place = place or m.group(1).strip(" ,-")
     words = rf"({letter}+(?:\s{letter}+)?)"
     when = r"(?:\s(?:today|tomorrow|tonight|now|report|forecast|update|please|for|this|week|morning|afternoon|evening|night))*$"
-    m = (re.search(rf"^(?:.*\b(?:show|check|tell|batao|me|what|whats|aaj|kal)\s)?{words}\s(?:ka|ki|ke|city)\s(?:aaj\s|kal\s)?weather\b", text, re.I)
-         or re.search(rf"^(?:(?:show|check|get|tell me|whats|what is|hows|how is)\s)?(?:the\s)?{words}\sweather{when}", text, re.I)
-         or re.search(rf"^(?:(?:show|check|get|tell me|whats)\s)?(?:the\s)?weather\s{words}{when}", text, re.I))
-    if m and not _NO_CITY & set(m.group(1).lower().split()):
-        return m.group(1)
-    return "" if set(re.findall(rf"{letter}+|\d{{4,}}", text.lower())) <= _NO_CITY else None
+    if not place:
+        m = (re.search(rf"^(?:.*\b(?:show|check|tell|batao|me|what|whats|aaj|kal)\s)?{words}\s(?:ka|ki|ke|city)\s(?:aaj\s|kal\s)?weather\b", text, re.I)
+             or re.search(rf"^(?:(?:show|check|get|tell me|whats|what is|hows|how is)\s)?(?:the\s)?{words}\sweather{when}", text, re.I)
+             or re.search(rf"^(?:(?:show|check|get|tell me|whats)\s)?(?:the\s)?weather\s{words}{when}", text, re.I))
+        if m and not _NO_CITY & set(m.group(1).lower().split()):
+            place = m.group(1)
+    # Every other word must be an ordinary weather word. A second city, a second job or a story is for the AI.
+    others = re.findall(rf"{letter}+|\d{{4,}}", text.replace(place, " ", 1).lower() if place else text.lower())
+    second_job = re.search(r",\s*(?:open|show|tell|play|set|send|mute|turn|add|remind|search|close|write|check|find|start|call|what|how|who)\b", place, re.I)
+    return place if set(others) <= _NO_CITY and len(place.split()) <= 4 and not second_job else None
 
 
 def with_current_time(message: str) -> str:
@@ -891,7 +897,7 @@ JSON:"""
         # Single app launch
         app_match = re.match(r"open\s+(?:up\s+)?(?:(?:the|my)\s+)?(.+?)(?:\s+and\s+(?:tell|verify)\b.*|\s*,?\s+(?:but\s+|and\s+)?don'?t\b.*)?$", command)
         if (app_match and (" and " not in command or "running" in command)
-                and not re.match(r"an?\s|.*,", app_match.group(1))):  # "open a bank account" is no app
+                and not re.match(r"an?\s|.*,|.*\b(?:at|in|after|when|if|later|tomorrow|tonight)\b", app_match.group(1))):  # "open a bank account", "open notepad at 6"
             app_name = app_match.group(1).strip()
             return [
                 TaskStep(
@@ -1012,7 +1018,9 @@ JSON:"""
             ]
 
         # File listing / directory contents
-        if re.match(r"(?:list|show|what|see|tell|display|find)\b", core, re.I) and any(w in req_lower for w in ("list files", "list all files", "list directory", "contents of the root directory", "contents of the directory", "current folder")):
+        if re.match(r"(?:list|show|what|see|tell|display|find)\b", core, re.I) and any(w in req_lower for w in ("list files", "list all files", "list directory", "contents of the root directory", "contents of the directory", "current folder")) and (
+                re.search(r"\b(?:downloads|documents|desktop|pictures|music|videos)\b", req_lower)
+                or not re.search(r"\b(?:in|on|from|inside)\s+(?!(?:the |this |my )?(?:root|current|project|directory|folder)\b)", req_lower)):
             return [
                 TaskStep(
                     step_id="step_1",
@@ -1060,6 +1068,12 @@ JSON:"""
                         dependencies=[]
                     )
                 ]
+            plain = {"find", "search", "locate", "show", "me", "my", "all", "the", "files", "file", "documents", "in", "for", "folder", "please", "can", "you", "a", "any", "this", "current",
+                     "directory", "hey", "covemind", "jarvis", folder}
+            unknown_folder = folder is None and re.search(r"\b(?:in|on|from|inside)\s+(?:my\s+|the\s+)?(?:\w+\s+)?(?:folder|drive|directory)\b", req_lower)
+            if (unknown_folder or re.search(r"\b(?:and|or|then|larger|bigger|smaller|older|newer|recent|latest|modified|than)\b", req_lower)
+                    or not pattern and set(re.findall(r"\w+", req_lower)) - plain):
+                return [self._conversational_step(user_request)]  # a condition or second job we would silently drop
             # Find files by name/type ("find PDF files in my Downloads")
             return [
                 TaskStep(
@@ -1074,7 +1088,7 @@ JSON:"""
             ]
 
         # Read file
-        if req_lower.startswith("read ") and any(w in req_lower for w in (".txt", ".md", ".json", ".py", "notes", "readme")):
+        if re.match(r"read (?!(?:my|the|this|that|a|all)\b)", req_lower) and any(w in req_lower for w in (".txt", ".md", ".json", ".py", "notes", "readme")):
             m = re.search(r"read\s+([\w\.\-]+)", req_lower)
             filename = m.group(1) if m else "README.md"
             return [
@@ -1101,6 +1115,8 @@ JSON:"""
             if not m:
                 return [self._clarify_step("Which file should I delete? Please say its full name, for example: delete report.txt")]
             filename = m.group(1).rstrip(".,!?")
+            if not re.fullmatch(r"[\"'\s.,!?]*(?:(?:please|now|safely|(?:from|in|on) (?:my |the )?(?:downloads|documents|desktop|pictures|music|videos)(?: folder)?)[\s.,!?]*)*", user_request[m.end():], re.I):
+                return [self._conversational_step(user_request)]  # "... if it is empty", "... and notes.txt", "... never mind"
             folder = re.match(r"\W*\s(?:from|in|on) (?:my |the )?(downloads|documents|desktop|pictures|music|videos)\b", user_request[m.end():], re.I)
             if folder and not re.search(r"[\\/]", filename):
                 filename = str(Path.home() / folder.group(1).capitalize() / filename)
@@ -1172,7 +1188,7 @@ JSON:"""
                  and re.match(r"(?:add|put|write|save|create|make|new)\b|to-?do ?:", core, re.I) else None)
         title = re.sub(r"^([\"'])(.*)\1$", r"\2", added.group(1).strip()) if added else ""
         # "add a todo", "add this to my todo list": the AI asks, or knows what "this" is
-        if title and not re.fullmatch(r"(?:it|this|that|these|those|them|an?|the|new|something|list|item|task)(?: \w+)?", title, re.I):
+        if title and not re.fullmatch(r"(?:it|this|that|these|those|them|an?|the|new|something|list|item|task)(?: \w+)?|(?:app|page|feature|website|tracker|program|script|application|component|manager)\b.*|.* to (?:my|the) .*\blist .*", title, re.I):
             return [
                 TaskStep(
                     step_id="step_1",
@@ -1187,7 +1203,7 @@ JSON:"""
         # "mark gym as done", "complete todo gym"; "mark it done" needs the AI, which knows what "it" is
         finished = (re.match(r"mark\s+(?:the\s+|my\s+)?(?:(?:to-?do|task)\s+)?[\"']?(?!(?:it|this|that|them|is|as|all|everything|words)\b)(.+?)[\"']?\s+(?:as\s+)?(?:done|completed?|finished)$", core, re.I)
                     or re.match(r"(?:mark|complete|finish)\s+(?:the\s+|my\s+)?to-?do\s+[\"']?(.+?)[\"']?$", core, re.I))
-        if finished and re.search(r"\b(?:not|is|was|are)$|^list\b", finished.group(1), re.I):
+        if finished and re.search(r"\b(?:not|is|was|are)$|^(?:list|first|last|next|previous|second|third)\b", finished.group(1), re.I):
             finished = None
         if finished:
             target = finished.group(1).strip()
@@ -1202,10 +1218,10 @@ JSON:"""
                 )
             ]
 
-        removed = (re.fullmatch(rf"(?:delete|remove|take) (?:the |my )?(.+?)(?: (?:task|item|to-?do))? (?:from|off) (?:my |the )?{todo}(?: list)?", core, re.I)
+        removed = (re.fullmatch(rf"(?:delete|remove) (?:the |my )?(.+?)(?: (?:task|item|to-?do))? (?:from|off) (?:my |the )?{todo}(?: list)?", core, re.I)
                    or re.fullmatch(rf"(?:delete|remove) (?:the |my )?{todo}(?: ?:)? (.+)", core, re.I))
         target = removed.group(1).strip("\"' ") if removed else ""
-        if target and not re.match(r"(?:list|all|everything|every|it|this|that|them|these|those)\b", target, re.I):
+        if target and not re.match(r"(?:list|all|everything|every|it|this|that|them|these|those|first|last|next|previous|second|third|old|oldest|newest|completed|done|finished|duplicates?)\b", target, re.I):
             return [
                 TaskStep(
                     step_id="step_1",
@@ -1217,7 +1233,7 @@ JSON:"""
                 )
             ]
 
-        if re.match(r"(?:show|list|what|check|view|see|read|tell|give|open|my|do i have)", core, re.I) and any(p in req_lower for p in ("show my todo", "show my to-do", "list my todo", "list my to-do", "what are my todo", "what are my to-do", "my todos", "my to-dos", "my todo list", "my to-do list", "check my todo", "check my to-do", "view my todo", "view my to-do")):
+        if re.match(r"(?:show|list|what|check|view|see|read|tell|give|open|my|do i have)", core, re.I) and not re.search(r"\b(?:and|then)\b(?! notes\b)", core, re.I) and any(p in req_lower for p in ("show my todo", "show my to-do", "list my todo", "list my to-do", "what are my todo", "what are my to-do", "my todos", "my to-dos", "my todo list", "my to-do list", "check my todo", "check my to-do", "view my todo", "view my to-do")):
             return [
                 TaskStep(
                     step_id="step_1",
@@ -1258,7 +1274,8 @@ JSON:"""
         copied = (re.fullmatch(r"(?:copy|put|write|save) (?!(?:to|on)\b)(.+?) (?:to|on|in|into)(?: my| the)? clipboard", core, re.I)
                   or re.fullmatch(r"(?:(?:copy|put|write|save)(?: this(?: [\w ]{1,30})?)? (?:to|on|in|into)(?: my| the)? clipboard|set(?: my| the)? clipboard to) ?:? ?(?!and\b)(.+)", core, re.I))
         content = copied.group(1).strip("\"' ") if copied else ""
-        if content and not re.fullmatch(r"(?:this|that|it)(?: \w+){0,2}", content, re.I):
+        # "my phone number", "your answer": a description; the text itself has to be found first
+        if content and (re.search(r"[\"':]", core) or not re.match(r"(?:this|that|it|my|your|our|his|her|the|these|those|above|current|selected|last|all|everything)\b", content, re.I)):
             return [
                 TaskStep(
                     step_id="step_1",
@@ -1272,8 +1289,8 @@ JSON:"""
 
         # Folder smart organization & undo
         if re.fullmatch(r"(?:(?:dry run|preview)(?: how you (?:would|will))?(?: of)? )?(?:clean(?:ing)? up|organi[sz](?:e|ing)|declutter(?:ing)?|tidy(?:ing)?(?: up)?)(?: (?:all )?(?:my|the|this))?"
-                        r"(?: \w+)? (?:downloads?|desktop|documents?|folder)(?: folder| files)?(?: by (?:type|date|kind))?(?:,? (?:but |and )?(?:don'?t|do not|without) .*)?", core, re.I):
-            target_dir = "Downloads" if "downloads" in req_lower else ("Desktop" if "desktop" in req_lower else "Documents" if "documents" in req_lower else ".")
+                        r"(?: \w+)? (?:downloads?|desktop|documents?|folder)(?: folder| files)?(?: by (?:type|date|kind))?(?:,? (?:but |and )?(?:don'?t|do not|without) (?:delet|remov|los)\w+ .*)?", core, re.I) and re.search(r"\b(?:downloads?|desktop|documents?)\b", core, re.I):
+            target_dir = "Downloads" if "download" in req_lower else "Desktop" if "desktop" in req_lower else "Documents"
             dry_run = "preview" in req_lower or "dry run" in req_lower or "would" in req_lower
             return [
                 TaskStep(
@@ -1329,7 +1346,7 @@ JSON:"""
             ]
 
         # Daily Briefing
-        if any(w in req_lower for w in ("daily briefing", "morning briefing", "give me my briefing", "daily update")):
+        if not re.search(r"\b(?:don'?t|not|no|never|stop)\b", req_lower) and any(w in req_lower for w in ("daily briefing", "morning briefing", "give me my briefing", "daily update")):
             return [
                 TaskStep(
                     step_id="step_1",
@@ -1414,16 +1431,14 @@ JSON:"""
             ]
 
         # Email & Message Drafting (Phase 7.0)
-        if re.match(r"(?:draft|write|compose)\b", core, re.I) and any(p in req_lower for p in (
-            "draft an email", "write an email", "compose an email",
-            "compose a message", "draft a message", "write a message",
-            "draft email", "write email", "compose message", "compose email"
-        )):
+        # "write an email validation regex" is no email; two people at once are for the AI
+        if (re.match(r"(?:draft|write|compose) (?:me )?(?:an? )?(?:quick |short |new |formal |polite )?(?:e-?mail|message)(?: draft)?(?:$|[,:]| (?:to|for|about|regarding|saying|asking|telling|that|with|and|but)\b)", core, re.I)
+                and not re.search(r"\bto [\w.@-]+(?: and |, ?| & )(?!(?:tell|say|saying|ask|asking|open|send|copy|launch|let|inform|put|save|then|and|but|about|do|don'?t|not)\b)\w+", core, re.I)):
             recipient = ""
             m_to = re.search(r"\bto\s+([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+|[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*|[a-z0-9_-]+)", user_request)
             if m_to:
                 cand = m_to.group(1).strip()
-                if cand.lower() not in ("saying", "asking", "about", "regarding", "the", "my", "a", "an", "draft", "write", "compose"):
+                if cand.lower() not in ("saying", "asking", "about", "regarding", "the", "my", "a", "an", "draft", "write", "compose") and not re.match(r" (?:an?|the|my)\b", user_request[m_to.end():]):
                     recipient = cand
 
             subject = ""
@@ -1434,7 +1449,7 @@ JSON:"""
                 subject = user_request
 
             body = user_request
-            wanted = re.sub(r"\b(?:do not|don'?t|without)\b[^,.;]*", "", req_lower)  # "..., do not open gmail"
+            wanted = re.sub(r"\b(?:do not|don'?t|without|not (?:in|on|via|with|using))\b[^,.;]*", "", req_lower)  # "..., do not open gmail"
             open_client = any(w in wanted for w in ("open", "launch", "send", "gmail", "mail client"))
             chan = "gmail" if "gmail" in wanted else ("mailto" if "mailto" in wanted or open_client else "clipboard")
 

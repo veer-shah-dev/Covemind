@@ -229,7 +229,8 @@ def _forecast_text(data: dict, location: str) -> str:
     place = location or data["nearest_area"][0]["areaName"][0]["value"]
     lines = [f"The current weather in {place}: {now['weatherDesc'][0]['value'].strip()}, {now['temp_C']}°C, feels like {now['FeelsLikeC']}°C"]
     try:
-        hour = datetime.strptime(now["localObsDateTime"], "%Y-%m-%d %I:%M %p").hour
+        seen = datetime.strptime(now["localObsDateTime"], "%Y-%m-%d %I:%M %p")
+        hour = seen.hour if data["weather"][0].get("date", f"{seen:%Y-%m-%d}") == f"{seen:%Y-%m-%d}" else 0  # measured before midnight
     except (KeyError, ValueError):
         hour = 0
     for day, name in zip(data["weather"], ("Today", "Tomorrow", "Day after tomorrow")):
