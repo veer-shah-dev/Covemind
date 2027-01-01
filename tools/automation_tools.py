@@ -373,6 +373,7 @@ APP_ALIASES: dict[str, str] = {
     "desktop":      "shell:Desktop",
     "desktop folder": "shell:Desktop",
     "pictures":     "shell:My Pictures",
+    "pictures folder": "shell:My Pictures",
 }
 # Names that open a normal app without asking. Shells are excluded: they run arbitrary commands.
 SAFE_APP_NAMES = frozenset(k for k, v in APP_ALIASES.items() if v not in ("cmd", "powershell", "wt")) | frozenset(WEBSITES)

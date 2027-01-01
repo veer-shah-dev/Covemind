@@ -191,9 +191,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         # Restore pending reminders on startup (Phase 7.0)
         try:
-            from tools.everyday_tools import restore_pending_reminders_on_startup
-            res = restore_pending_reminders_on_startup()
-            log.info(f"Restored pending reminders on startup: {res}")
+            from tools.everyday_tools import restore_pending_reminders_until_done
+            await asyncio.to_thread(restore_pending_reminders_until_done)
         except Exception as rem_err:
             error_log.error(f"Resilient reminder restoration fallback: {rem_err}")
             

@@ -837,6 +837,7 @@ class ReasoningEngine:
         """The user's last few messages: an answer like "in the morning" belongs to the one before it."""
         key = self._make_session_key(session_id, user_id)
         said = [t["content"] for t in self._session_histories.get(key, []) if t.get("role") == "user" and t.get("content")]
+        said = [s[:1200] for s in said]
         if self._acted_on.get(key) in said:  # a time used for one reminder says nothing about the next
             said = said[len(said) - said[::-1].index(self._acted_on[key]):]
         return "\n".join(said[-3:] + [earlier_words.get(), message])

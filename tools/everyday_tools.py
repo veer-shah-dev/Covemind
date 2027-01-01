@@ -378,12 +378,20 @@ def _with_when_text(record: Dict[str, Any]) -> Dict[str, Any]:
         return record
 
 
-def _trigger_reminder_action(reminder_id: str, title: str, message: str) -> None:
+def _finish_later(reminder_id: str) -> None:
+    """It rang while its file was locked: try again to mark it done or plan its next repeat, without ringing twice."""
+    timer = threading.Timer(_MAX_WAIT_SECONDS, _trigger_reminder_action, (reminder_id, "", ""), {"already_rang": True})
+    timer.daemon = True
+    timer.start()
+
+
+def _trigger_reminder_action(reminder_id: str, title: str, message: str, already_rang: bool = False) -> None:
     """Shows the notification, tells the app window, and marks the reminder done (or plans its next repeat)."""
     now = due = datetime.now()
     try:
         with _reminders_lock:
-            _active_timer_threads.pop(reminder_id, None)
+            if not already_rang:
+                _active_timer_threads.pop(reminder_id, None)
             reminders = _load_reminders()
             record = next((r for r in reminders if r.get("reminder_id") == reminder_id), None)
             if record is None or record.get("status") != "pending":
@@ -396,12 +404,16 @@ def _trigger_reminder_action(reminder_id: str, title: str, message: str) -> None
                 last = due.replace(hour=hour, minute=minute) if record["repeat"].get("days") else due
                 next_due = reminder_time.next_repeat(record["repeat"], last, now).timestamp()
                 _set_due(record, next_due)
-                _schedule(reminder_id, title, message, next_due)
             else:
                 record["status"] = "triggered"
             _save_reminders(reminders)
+            if record.get("repeat"):
+                _schedule(reminder_id, record.get("title", title), record.get("message") or record.get("title", title), next_due)
     except OSError as e:  # file locked or disk full: ringing matters more than the bookkeeping
         error_log.error(f"Reminder {reminder_id} rings, but its file could not be updated: {e}")
+        _finish_later(reminder_id)
+    if already_rang:
+        return
 
     log.info(f"Reminder triggered: [{reminder_id}] {title} - {message}")
     if (now - due).total_seconds() > _LATE_AFTER_SECONDS:
@@ -517,12 +529,11 @@ def list_and_manage_reminders(action: str = "list", reminder_id: Optional[str] =
                     found = True
                     break
 
-            if reminder_id in _active_timer_threads:
-                timer = _active_timer_threads.pop(reminder_id)
-                timer.cancel()
-
             if found:
-                _save_reminders(reminders)
+                _save_reminders(reminders)  # first: if it fails, the reminder still rings as its file says
+                timer = _active_timer_threads.pop(reminder_id, None)
+                if timer:
+                    timer.cancel()
                 return {"success": True, "action": "cancel", "reminder_id": reminder_id, "message": "Reminder cancelled successfully."}
             else:
                 return {"success": False, "error": f"Reminder ID '{reminder_id}' not found."}
@@ -531,7 +542,9 @@ def list_and_manage_reminders(action: str = "list", reminder_id: Optional[str] =
             cleaned = [r for r in reminders if r.get("status") == "pending"]
             cleared_count = len(reminders) - len(cleaned)
             _save_reminders(cleaned)
-            return {"success": True, "action": "clear", "cleared_count": cleared_count}
+            still_set = f" {len(cleaned)} still set; to remove those, cancel each one by its id." if cleaned else ""
+            return {"success": True, "action": "clear", "cleared_count": cleared_count,
+                    "message": f"Removed {cleared_count} finished reminders from the list.{still_set}"}
 
         else:
             return {"success": False, "error": f"Unknown action '{action}'. Valid actions are 'list', 'cancel', 'clear'."}
@@ -558,7 +571,7 @@ def restore_pending_reminders_on_startup() -> Dict[str, int]:
                 continue
 
             reminder_id = r.get("reminder_id")
-            if not reminder_id:
+            if not reminder_id or reminder_id in _active_timer_threads:
                 continue
 
             title = r.get("title", "Reminder")
@@ -580,9 +593,8 @@ def restore_pending_reminders_on_startup() -> Dict[str, int]:
                 delayed_threads.append(th)
                 triggered_overdue_count += 1
             else:
-                if reminder_id not in _active_timer_threads:
-                    _schedule(reminder_id, title, message, trigger_epoch)
-                    restored_count += 1
+                _schedule(reminder_id, title, message, trigger_epoch)
+                restored_count += 1
 
     for th in delayed_threads:
         th.start()
@@ -592,6 +604,17 @@ def restore_pending_reminders_on_startup() -> Dict[str, int]:
         "restored_count": restored_count,
         "triggered_overdue_count": triggered_overdue_count
     }
+
+
+def restore_pending_reminders_until_done() -> None:
+    """At start-up the file can be held by a virus scan or sync: without another try no reminder would ring."""
+    try:
+        restore_pending_reminders_on_startup()
+    except OSError as e:
+        error_log.error(f"Reminders could not be read yet, trying again in {_MAX_WAIT_SECONDS:.0f} s: {e}")
+        timer = threading.Timer(_MAX_WAIT_SECONDS, restore_pending_reminders_until_done)
+        timer.daemon = True
+        timer.start()
 
 
 # ─── Tool 5: control_windows_setting ──────────────────────────────────────────
@@ -870,7 +893,7 @@ def generate_daily_briefing(city: str = "auto") -> Dict[str, Any]:
     weather_summary = "Weather information unavailable."
     try:
         from tools.web_tools import get_weather
-        weather_res = get_weather(resolved_city if resolved_city not in ("auto", "local") else "local")
+        weather_res = get_weather(resolved_city if resolved_city not in ("auto", "local") else "")
         if weather_res and isinstance(weather_res, str):
             weather_summary = weather_res[:300]
     except Exception:
@@ -954,7 +977,7 @@ def _find_todo(items: list[dict], item_id: str, words: str) -> tuple[Optional[di
                  or [i for i, n in names if any(re.search(rf"(?<!\w){re.escape(key)}(?!\w)", t) for t in n)]
                  or [i for i, n in names if len(key) > 2 and any(key in t for t in n)])
         found = [i for i in found if i.get("status") != "completed"] or found
-        if len(found) == 1:
+        if len(found) == 1 or len({str(i.get("content") or i.get("title")).lower() for i in found}) == 1:  # the same thing twice
             return found[0], None
         if found:
             return None, f"Which one do you mean: {', '.join(repr(i.get('content') or i.get('title')) for i in found[:5])}?"
@@ -1362,8 +1385,8 @@ def compose_and_launch_message(
 
         elif chan == "whatsapp":
             # Only a full international number works; otherwise WhatsApp asks the user to choose the chat.
-            digits = re.sub(r"\D", "", clean_recipient)
-            full_number = digits if re.match(r"[1-9][0-9]{10}", digits) else ""
+            digits = re.sub(r"\D", "", clean_recipient.replace("(0)", ""))
+            full_number = digits if re.fullmatch(r"[1-9][0-9]{10,14}", digits) else ""
             url_opened = f"https://wa.me/{full_number}?text={body_enc}"
             try:
                 client_launched = bool(webbrowser.open(url_opened))

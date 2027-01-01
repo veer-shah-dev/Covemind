@@ -72,7 +72,10 @@ let shownTrayHint = false
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => showWindow())
+  // Windows starting us a second time (--hidden) is no wish to see the window
+  app.on('second-instance', (_event, argv) => {
+    if (!startedHidden(argv)) showWindow()
+  })
 }
 
 const iconPath = () => path.join(__dirname, '..', 'assets', 'icon.png')

@@ -1,6 +1,7 @@
 """What the AI needs to understand everyday wording: the right tools, a right clock, and rules that don't jump in."""
 
 from datetime import datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -25,6 +26,10 @@ def _plan(text):
     "complete this sentence: when all is said and done", "i already muted my volume", "don't empty the recycle bin", "never organize my desktop",
     "write an essay on how weather affects farmers", "write me a short poem about the weather",
     "homework: write 5 lines on why weather changes",
+    "mute the volume at 6 pm", "when the movie starts, mute the volume", "i told you not to open settings", "i can't open settings",
+    "i told you not to write an email to rahul", "i said don't add a todo", "why can't i add a todo", "delete everything from my todo list",
+    "complete my to-do list", "i told you not to list files", "copy this to my clipboard", "copy hello to clipboard and open notepad",
+    "weather in new delhi and mumbai", "good weather for cricket", "weather for my trip to goa",
     "create a file called shopping.txt with milk and eggs",  # the AI writes the real contents, not a made-up list
 ])
 def test_stories_and_writing_tasks_start_no_action(text):
@@ -41,6 +46,53 @@ def test_stories_and_writing_tasks_start_no_action(text):
 ])
 def test_real_commands_still_work(text, tool):
     assert _plan(text)[0].tool_name == tool
+
+
+@pytest.mark.parametrize("text,city", [
+    ("weather", ""), ("nice weather today bro", ""), ("weather in my city", ""), ("weather on sunday", ""), ("aaj ka weather", ""),
+    ("surat ka weather batao", "surat"), ("mumbai ka weather kaisa hai", "mumbai"), ("weather forecast in surat", "surat"),
+    ("weather in ahmedabad for tomorrow", "ahmedabad"), ("delhi weather tomorrow morning please", "delhi"), ("weather, surat", "surat"),
+    ("weather in st. petersburg", "st. petersburg"), ("weather in são paulo", "são paulo"), ("weather in the city of surat", "surat"),
+    ("weather in vadodara day after tomorrow", "vadodara"), ("weather in paris, france tomorrow", "paris, france"),
+])
+def test_the_weather_is_for_the_city_that_was_named(text, city):
+    assert _plan(text)[0].input_variables == {"location": city}
+
+
+@pytest.mark.parametrize("text,title", [
+    ("please add buy milk to my todo list", "buy milk"), ("put buy milk on my todo list", "buy milk"), ("add buy milk to todo", "buy milk"),
+    ("make a new todo buy milk", "buy milk"), ("add to my to-do list: buy milk", "buy milk"), ("add a todo to call mom", "call mom"),
+    ("add a task to my to do list: call mom", "call mom"), ('new to-do: "buy milk"', "buy milk"),
+])
+def test_a_todo_gets_its_own_words(text, title):
+    step = _plan(text)[0]
+    assert (step.input_variables["action"], step.input_variables["title"]) == ("add", title)
+
+
+@pytest.mark.parametrize("text,tool,args", [
+    ("find report.pdf", "find_files", {"directory": "Documents", "pattern": "*report.pdf*"}),
+    ("list files in downloads", "list_directory", {"path": str(Path.home() / "Downloads")}),
+    ("delete the file notes.txt from desktop", "safe_delete_file", {"path": str(Path.home() / "Desktop" / "notes.txt")}),
+])
+def test_the_named_file_and_folder_are_used(text, tool, args):
+    assert (_plan(text)[0].tool_name, _plan(text)[0].input_variables) == (tool, args)
+
+
+def test_an_email_that_must_not_open_gmail_stays_on_the_clipboard():
+    step = _plan("write an email to rahul, do not open gmail")[0]
+    assert step.input_variables["channel"] == "clipboard" and not step.input_variables["open_client"]
+
+
+def test_times_that_were_dropped_or_taken_back(monkeypatch):
+    monkeypatch.setattr(reminder_time, "now_local", lambda: datetime(2027, 1, 1, 10, 0))
+
+    def ask(text):
+        return reminder_time.resolve(reminder_time.parse_reminder(text))
+    assert ask("remind me to read chapter 5. 10 pm").when == datetime(2027, 1, 1, 22, 0)
+    assert ask("remind me at 5 pm and 7 pm to take pills").question
+    assert not ask("remind me at 5 pm to call mom, never mind").when
+    midnight = reminder_time.parse_answer(reminder_time.parse_reminder("remind me to lock the door"), "at midnight")
+    assert reminder_time.resolve(midnight).question or reminder_time.resolve(midnight).when == datetime(2027, 1, 2, 0, 0)
 
 
 @pytest.mark.parametrize("text,wait,clock", [
@@ -111,6 +163,8 @@ def test_whatsapp_opens_a_draft_and_never_claims_it_was_sent(monkeypatch):
     assert "Not sent yet" in res["message"]
     everyday_tools.compose_and_launch_message("+91 98765 43210", body="hi there", channel="whatsapp", open_client=True)
     assert opened[1] == "https://wa.me/919876543210?text=hi%20there"
+    everyday_tools.compose_and_launch_message("+44 (0) 7911 123456", body="hi there", channel="whatsapp", open_client=True)
+    assert opened[2] == "https://wa.me/447911123456?text=hi%20there"
 
 
 def _wttr_day(low, high, rain):
@@ -128,6 +182,22 @@ def test_weather_includes_rain_and_tomorrow(monkeypatch):
         "Tomorrow: 15 to 28°C, chance of rain 70%\nDay after tomorrow: 15 to 29°C, chance of rain 10%")
     data.clear()  # unexpected answer: still the weather now
     assert web_tools.get_weather("") == "The current weather in Anand: Sunny"
+
+
+def test_rain_that_is_over_is_not_announced_and_the_saved_city_counts(monkeypatch, tmp_path):
+    from core import paths
+    day = {"mintempC": "20", "maxtempC": "30", "hourly": [{"time": "600", "chanceofrain": "90"}, {"time": "1800", "chanceofrain": "10"}]}
+    data = {"current_condition": [{"weatherDesc": [{"value": "Clear"}], "temp_C": "24", "FeelsLikeC": "25", "localObsDateTime": "2027-01-01 07:15 PM"}],
+            "weather": [day, day, day]}
+    prefs = tmp_path / "prefs.json"
+    prefs.write_text('{"preferred_city": "Surat"}', encoding="utf-8")
+    monkeypatch.setattr(paths, "user_preferences_file", lambda: prefs)
+    asked = []
+    monkeypatch.setattr(web_tools, "_get_session", lambda: SimpleNamespace(get=lambda url, **k: asked.append(url) or SimpleNamespace(
+        raise_for_status=lambda: None, json=lambda: data)))
+    lines = web_tools.get_weather("").splitlines()
+    assert "wttr.in/Surat?" in asked[0] and lines[0].startswith("The current weather in Surat")
+    assert lines[1].endswith("rain 10%") and lines[2].endswith("rain 90%")
 
 
 def test_system_report_has_battery_and_heaviest_apps(monkeypatch):
@@ -414,6 +484,15 @@ def test_an_answer_never_completes_an_older_question():
         assert "call nani, kal 7 baje" in orchestrator._with_open_question("subah wala time")
     finally:
         reminder_time.earlier_words.set("")
+
+
+def test_an_answer_to_the_ais_question_goes_to_the_ai(monkeypatch):
+    orchestrator = AssistantOrchestrator(brain=None)
+    monkeypatch.setattr(orchestrator, "_ai_ready", lambda: True)
+    orchestrator._create_plan("remind me to call nani", "chat")
+    orchestrator._with_open_question("book a table for dinner")  # the AI answers: "For what time?"
+    assert orchestrator._create_plan("8 pm", "chat")[0].tool_name is None
+    reminder_time.earlier_words.set("")
 
 
 def test_half_past_midnight_tonight_and_lunch(monkeypatch):

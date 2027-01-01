@@ -20,6 +20,7 @@ ASK_LENGTH = "How long should the timer run? For example: \"10 minutes\"."
 _UNSUPPORTED_REPEAT = ("I can repeat a reminder every day, on chosen weekdays, or every few minutes or hours, "
                        "but not {what} yet. I haven't set anything. Please ask again with one of those.")
 _ONE_TIME_EACH = "I can set one time per reminder. Please ask once for each time, for example \"every day at 9 am\"."
+_ASK_MIDNIGHT = "Is that midnight at the start of that day, or at the end of it?"
 _ASK_DAY = "Which day should I remind you, and at what time?"
 
 _TOO_FAR = timedelta(days=3650)  # longer waits are a slip ("in 99999 days"), so they are asked about
@@ -37,7 +38,7 @@ _NUM = rf"(?:\d+(?:\.\d+)?|{_TENS_RE}|{_ONES_RE}|a\s+couple\s+of|an?)"
 _TOMORROW = r"(?:to?m+[oa]r+[oa]?w?|tomm?oro+w?|tmrw|tmr|tmrow|2moro)"
 _UNIT = r"(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|(?<=\d)[smh]|(?<=\d\s)[smh])\b"
 _DUR = (rf"(?:half\s+an?\s+hour|half\s+hour|quarter\s+of\s+an\s+hour|"
-        rf"{_NUM}(?:\s+and\s+a\s+half)?\s*{_UNIT}(?:\s+and\s+a\s+half)?(?:\s*(?:,|and)?\s*{_NUM}\s*{_UNIT})?)")
+        rf"{_NUM}(?:\s+and\s+a\s+half)?\s*{_UNIT}(?:\s+and\s+a\s+half)?(?:\s*(?:,|and)?\s*{_NUM}\s*{_UNIT}){{0,2}})")
 _HOUR = r"(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
 _MIN_WORDS = rf"(?:{_TENS_RE}|ten|fifteen|oh\s+five)"
 _AMPM = r"(?P<ap>a\.?\s?m\b\.?|p\.?\s?m\b\.?)"
@@ -45,9 +46,12 @@ _WD = rf"(?:{'|'.join(WEEKDAYS)})"
 _WD_SHORT = r"(?:mon|tues?|wed|thurs?|thu|fri|sat|sun)"
 _WD_ANY = rf"(?:(?:{_WD}|{_WD_SHORT})s?)\b"
 _WD_LIST = rf"{_WD_ANY}(?:(?:\s*[,&]\s*|\s+)(?:and\s+)?(?:every\s+)?{_WD_ANY})*"
+_PART_WORDS = "morning|afternoon|evening|night"
 _PART = r"(?P<part>morning|afternoon|evening|night)"
 _MONTH_RE = (r"(?P<mon>jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
              r"sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
+
+_MONTHS_ANY = _MONTH_RE.replace("?P<mon>", "?:")
 
 # Each clock pattern captures h / m / ap; "at 6" needs the "at" so that plain numbers stay text.
 _CLOCKS = [re.compile(p, re.I) for p in (
@@ -101,17 +105,18 @@ class Schedule:
     question: Optional[str] = None
 
 
-_set_count = 0
+_set_count: dict[str, int] = {}
 
 
 def count_reminder_set() -> None:
-    global _set_count
-    _set_count += 1
+    from core.brain.task_model import current_execution_context
+    session = getattr(current_execution_context.get(), "session_id", None) or "local"
+    _set_count[session] = _set_count.get(session, 0) + 1
 
 
-def reminders_set() -> int:
+def reminders_set(session: str) -> int:
     """How many reminders were set since the start: tells whether an open question was answered by the AI."""
-    return _set_count
+    return _set_count.get(session, 0)
 
 
 def now_local() -> datetime:
@@ -190,7 +195,9 @@ _SPELLINGS = [(re.compile(p, re.I), new) for p, new in (
      r"[\s,]*(?:no\b[\s,]*)?(?:i\s+mean\s+)?(?:make\s+it\s+)?(?:(at|in)\s+)?"
      r"(?=\d{1,2}(?:[:.][0-5]\d)?\s*(?:[ap]\.?m\b\.?|min(?:ute)?s?|hours?)?\s*(?:$|[,.!?]|(?:to|for|please|today|tomorrow|tonight|in|on)\b))",
      lambda m: f"{m.group(2) or m.group(1)} "),
-    (r"(?<![\d:])(\d{1,2})(?:[;,]|\s*\.\s*|\s*[:;]\s+|\s+[:;]\s*)([0-5]\d)(?=\s*[ap]\.?m\b)", r"\1:\2"),  # "5;30 pm", "5 . 30 pm"
+    (r"\b(at|by|for)\s+(\d{1,2})(?:[;,']|\s*\.\s*|\s*[:;]\s+|\s+[:;]\s*)([0-5]\d)(?=\s*[ap]\.?m\b)", r"\1 \2:\3"),  # "at 5;30 pm", "at 5 . 30 pm"
+    (r"(?<![\d:])(\d{1,2})[;']([0-5]\d)(?=\s*[ap]\.?m\b)", r"\1:\2"),
+    (r"\b(minutes?|mins?)\s+(\d{1,2})(?=\s*(?:$|[,.!?]))", r"\1 \2 seconds"),  # "1 minute 30"
     (r"(?:(?<=\bin )|(?<=\btimer for ))(\d{1,2}):([0-5]\d)\s*(?:hours|hrs)\b", r"\1 hours \2 minutes"),  # "in 1:30 hours"
     (r"\b([01]?\d|2[0-3]):?([0-5]\d)\s*(?:hours|hrs)\b", r"\1:\2"),                                # "at 18:30 hrs", "0700 hrs"
     (rf"\b(hours?|hrs?)\s+(?:and\s+)?(\d{{1,2}}|{_MIN_WORDS})(?=\s*(?:$|[,.!?]|to\b))", r"\1 \2 minutes"),  # "1 hour and 15"
@@ -416,10 +423,9 @@ def parse_time(text: str, *, timer: bool = False, bare: bool = False) -> tuple[P
                 continue
             t.cut(m)
             start = 0
-            if value not in clocks:
-                clocks.append(value)
+            clocks.append(value)  # twice the same as well: "at 8 in the morning and at 8 in the evening"
             if "midnight" in (m.groupdict().get("word") or "").lower() and days_seen and found.get("part") != "night" and found.get("day_offset") != 0 and not repeating:
-                ask("Midnight at the start or at the end of that day? Please say it like \"Saturday at 12 am\", which is its very beginning.")
+                ask(_ASK_MIDNIGHT)
     if bare and not clocks and "delta" not in found:
         m = re.fullmatch(rf"[\s\x00]*(?P<h>{_HOUR})(?:[.\s](?P<m>\d{{2}}|{_MIN_WORDS}))?[\s\x00.!?]*", t.text, re.I)
         value = _clock(m) if m else None
@@ -448,11 +454,18 @@ def parse_time(text: str, *, timer: bool = False, bare: bool = False) -> tuple[P
             else:
                 ask(ASK_WHEN)
 
-    # A second time right next to the first: "at 6 and 7", "8 in the morning and 8 at night", "in 1 hour wait 2 hours", "5:3 pm".
-    if re.search(rf"\x00[\s,]*(?:(?:and|or|&|no|wait|then|but|maybe|actually|sorry|another|an?|one|timer|alarm|reminder|for|at|in|again|also|set|it|to)\b[\s,]*)+"
-                 rf"{_HOUR}(?::\d\d)?\s*(?:$|[,.!?\x00]|(?:to|at\s+night|in\s+the|[ap]\.?m|noon|{_UNIT[:-2]}|o'?clock)\b)"
-                 rf"|\b(?:at|for)\s+{_HOUR}\s*(?:,|and|or|&)\s*\x00"  # "for 6 and 7 am"
-                 rf"|\d[:;]\s*(?:\x00|\d(?!\d))|(?:^|\s){_HOUR}\s*[:;.]?\s*\x00\s*(?:[ap]\.?m)\b", t.text, re.I):
+    # A second time we'd have to drop: "at 6 and 7", "8 in the morning and 8 at night", "in 1 hour wait 2 hours", "5:3 pm".
+    hour = rf"{_HOUR}(?::\d\d)?"
+    weak, strong = r"(?:(?:an?|one|timer|alarm|reminder|for|at|in|set|it|to)\b[\s,]*)*", r"(?:and|or|&|no|wait|then|but|maybe|actually|sorry|another|again|also)\b[\s,]*"
+    if (re.search(rf"\x00[\s,]*{weak}{strong}(?:{weak}{strong})*{weak}{hour}\s*(?:$|[,.!?\x00]|(?:to|and|or|at\s+night|in\s+the|{_PART_WORDS}|[ap]\.?m|noon|{_UNIT[:-2]}|o'?clock)\b)"
+                  rf"|\x00\s*,\s*{hour}\s*(?:$|(?:and|or)\b|,\s*{hour}\b)"
+                  rf"|\b(?:at|for)\s+{_HOUR}\s*(?:,|and|or|&)\s*\x00"  # "for 6 and 7 am"
+                  rf"|\d[:;]\s*\x00|\bat\s+\d{{1,2}}[:;]\d(?!\d)"
+                  rf"|\b(?:and|then)\s+(?:another\s+)?(?:in\s+|after\s+)?{_NUM}\s*(?:sec(?:ond)?|min(?:ute)?|hour|hr)s?\b(?=\s*(?:$|for\b|to\b|timer\b))"  # "... and in 20 minutes to"
+                  rf"|\x00.*\band\s+(?:on\s+)?(?:the\s+)?(?:\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTHS_ANY}|{_MONTHS_ANY}\s+\d{{1,2}})\b", t.text, re.I)
+            or re.search(
+                rf"(?<!good )\b(?P<one>{_PART_WORDS})\b.*?\b(?:and|or|&)\s+(?:also\s+)?(?:at\s+|in\s+the\s+|the\s+)?(?:{hour}\s+(?:at\s+|in\s+the\s+)?)?(?!(?P=one)\b)(?:{_PART_WORDS})\b(?=\s*(?:$|[,.!?]|at\b|to\b|\d))", text, re.I)
+            or re.search(rf"\d\s*[ap]\.?m\b.*?\band\s+(?:also\s+)?in\s+the\s+(?:{_PART_WORDS})\b", text, re.I)):
         ask(_ONE_TIME_EACH if "delta" not in found else ASK_LENGTH if timer else ASK_WHEN, resumable="delta" in found)
 
     # Time words nobody claimed mean we may have misunderstood: ask, don't guess.
@@ -555,7 +568,9 @@ def parse_reminder(text: str) -> Optional[Parsed]:
         wake = kind == "alarm"
     title = _tidy(after) or _tidy(before)
     fallback = {"timer": "Timer", "alarm": "Alarm"}.get(kind) or ("Wake up" if wake else "Reminder")
-    if _EARLIER.search(clean):  # "at 6 pm, actually 1 hour earlier"
+    if re.search(r"(?:\bnever\s?mind|\bforget\s+(?:it|that)|\bcancel\s+(?:that|it)|\b(?:actually|no|sorry)[\s,]+(?:no|don'?t)|,\s*don'?t)[\s.!]*$", clean, re.I):
+        parsed = replace(parsed, question="Okay, I haven't set anything.", resumable=False)
+    elif _EARLIER.search(clean):  # "at 6 pm, actually 1 hour earlier"
         parsed = replace(parsed, question=ASK_WHEN)
     elif re.search(r"\b(?:kal(?!\s+ho\b)|parson?)\b", rest, re.I):  # yesterday or tomorrow? "at 5 pm kal", "kal exam tha, ..."
         parsed = replace(parsed, question="Should I remind you today or tomorrow, and at what time?")
@@ -578,6 +593,8 @@ def parse_answer(pending: Parsed, text: str) -> Optional[Parsed]:
         text = f"{pending.number} {m.group('unit')}"
     if pending.timer and (m := re.fullmatch(r"\W*(\d{1,3})(?:\s+please)?\W*", text)) and int(m.group(1)):
         return replace(pending, question=None, number=int(m.group(1)))
+    if pending.question == _ASK_MIDNIGHT and (m := re.fullmatch(r"\W*(?:at\s+)?(?:the\s+)?(?:very\s+)?(start|beginning|end)(?:\s+of\s+.*)?\W*", text, re.I)):
+        return replace(pending, question=None, clock=(23, 59, True) if m.group(1).lower() == "end" else (0, 0, True))
     text = re.sub(r"^\W*(?:(?:around|about|maybe|by)\s+)+", "", text, flags=re.I)
     for hinglish, english in (("suba+h|subeh|subh|savere|savare", "morning"), ("sha+m|sanje", "evening"), ("raat|raate", "night"),
                               ("dopahar|dopaher|bapore", "afternoon"), ("kal|kaa?le", "tomorrow"), ("parson?", "day after tomorrow")):
@@ -600,6 +617,8 @@ def parse_answer(pending: Parsed, text: str) -> Optional[Parsed]:
                          next_weekday=bool(new.get("next_weekday")))
     if "delta" in new:
         merged = replace(merged, clock=new.get("clock"), part=new.get("part"))
+    if "midnight" in text.lower() and not merged.question and merged.repeat_days is None and (merged.day or merged.day_offset or merged.weekday is not None):
+        merged = replace(merged, question=_ASK_MIDNIGHT)
     return merged
 
 
@@ -728,9 +747,10 @@ def next_repeat(repeat: dict, last: datetime, now: datetime) -> datetime:
     """The next time a repeating reminder is due; occurrences missed while the PC was off are skipped."""
     if repeat.get("seconds"):
         step = int(repeat["seconds"])
-        missed = max(0, int((now - last).total_seconds()) // step)
-        return last + timedelta(seconds=step * (missed + 1))
-    return next_on_days(repeat["days"], last.hour, last.minute, max(now, last))
+        # real seconds, not clock times: the clock jumps an hour when summer time starts or ends
+        missed = max(0, int(now.timestamp() - last.timestamp()) // step)
+        return datetime.fromtimestamp(last.timestamp() + step * (missed + 1))
+    return next_on_days(repeat["days"], last.hour, last.minute, now)
 
 
 # What the user wrote in this and the last few messages while the AI is answering; None for the built-in rules.

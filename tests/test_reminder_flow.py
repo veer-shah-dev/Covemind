@@ -201,6 +201,35 @@ def test_reminder_rings_even_if_the_file_cannot_be_used(rang, monkeypatch, broke
     assert rang == [("tea", "tea")]
 
 
+def test_a_repeat_goes_on_after_its_file_was_locked(rang, monkeypatch):
+    _store(repeat={"days": list(range(7))})
+    with monkeypatch.context() as m:
+        m.setattr(et, "_MAX_WAIT_SECONDS", 0.1)
+        m.setattr(et, "_save_reminders", _locked)
+        et._trigger_reminder_action("rem_x", "pills", "pills")
+    _wait_for(lambda: "rem_x" in et._active_timer_threads)
+    assert len(rang) == 1 and et._load_reminders()[0]["trigger_epoch"] > time.time()
+
+
+def test_reminders_come_back_when_the_file_was_locked_at_startup(rang, monkeypatch):
+    _store(late=-600)
+    with monkeypatch.context() as m:
+        m.setattr(et, "_MAX_WAIT_SECONDS", 0.1)
+        m.setattr(et, "_load_reminders", _locked)
+        et.restore_pending_reminders_until_done()
+    _wait_for(lambda: "rem_x" in et._active_timer_threads)
+    assert "rem_x" in et._active_timer_threads
+
+
+def test_a_failed_cancel_keeps_the_reminder_ringing(rang, monkeypatch):
+    rid = et.create_reminder_or_timer(title="tea", trigger_in_seconds=600)["reminder_id"]
+    with monkeypatch.context() as m:
+        m.setattr(et, "_save_reminders", _locked)
+        with pytest.raises(OSError):
+            et.list_and_manage_reminders("cancel", rid)
+    assert rid in et._active_timer_threads
+
+
 def test_one_time_reminder_rings_once(rang):
     et.create_reminder_or_timer(title="tea", trigger_in_seconds=1)
     _wait_for(lambda: rang)

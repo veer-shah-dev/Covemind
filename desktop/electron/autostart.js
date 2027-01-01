@@ -16,7 +16,8 @@ export function createAutostart(app, platform = process.platform) {
 
   // Not `openAtLogin`: on Windows it ignores entries saved under a custom name. This one also
   // knows when the user switched Covemind off in Task Manager.
-  const get = () => (available ? app.getLoginItemSettings({ args: [HIDDEN_ARG] }).executableWillLaunchAtLogin : null)
+  const get = (exe) =>
+    available ? app.getLoginItemSettings({ ...(exe && { path: exe }), args: [HIDDEN_ARG] }).executableWillLaunchAtLogin : null
 
   const set = (on) => {
     if (!available) return null
@@ -26,15 +27,22 @@ export function createAutostart(app, platform = process.platform) {
 
   /** Switch it on the first time the installed app runs. Returns true only that once. */
   const enableOnce = () => {
-    if (!available || fs.existsSync(marker)) return false
+    if (!available) return false
+    const exe = app.getPath('exe')
+    let before = null
     try {
+      if (fs.existsSync(marker)) before = JSON.parse(fs.readFileSync(marker, 'utf8'))
+      if (before?.exe === exe) return false
       // Marker first: if it can't be saved, we would override the user's choice at every start.
-      fs.writeFileSync(marker, JSON.stringify({ enabledOnceAt: new Date().toISOString() }))
+      fs.writeFileSync(marker, JSON.stringify({ enabledOnceAt: new Date().toISOString(), exe }))
     } catch {
       return false
     }
-    return set(true) === true
+    if (!before) return set(true) === true
+    // Installed again in another folder: Windows still starts the old one, if the user left it on.
+    if (before.exe && get(before.exe)) set(true)
+    return false
   }
 
-  return { get, set, enableOnce }
+  return { get: () => get(), set, enableOnce }
 }

@@ -98,6 +98,19 @@ function App() {
     fetchTodos()
   }, [fetchReminders, fetchTodos])
 
+  // "Today" and "tomorrow" in the lists go stale while the app stays open overnight
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === 'visible' && refreshEveryday()
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', refreshEveryday)
+    const timer = setInterval(refreshEveryday, 10 * 60 * 1000)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', refreshEveryday)
+      clearInterval(timer)
+    }
+  }, [refreshEveryday])
+
   // ─── Voice ───────────────────────────────────────────────────────────────
   const speakText = async (text) => {
     if (!text || !voiceReplyRef.current) return

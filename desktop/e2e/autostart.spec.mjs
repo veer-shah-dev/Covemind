@@ -5,12 +5,14 @@ import { argsForVisibleRestart, createAutostart, startedHidden } from '../electr
 
 function fakeApp(userData, isPackaged = true) {
   let item = null
+  let exe = 'C:\\Covemind\\Covemind.exe'
   return {
     isPackaged,
-    getPath: () => userData,
-    setLoginItemSettings: (s) => (item = s.openAtLogin ? s : null),
-    getLoginItemSettings: () => ({ openAtLogin: false, executableWillLaunchAtLogin: !!item }),
+    getPath: (name) => (name === 'exe' ? exe : userData),
+    setLoginItemSettings: (s) => (item = s.openAtLogin ? { ...s, path: exe } : null),
+    getLoginItemSettings: ({ path = exe }) => ({ openAtLogin: false, executableWillLaunchAtLogin: item?.path === path }),
     item: () => item,
+    moveTo: (folder) => (exe = folder),
   }
 }
 
@@ -25,6 +27,21 @@ test('is switched on once and then respects the user', ({}, testInfo) => {
   expect(createAutostart(app, 'win32').enableOnce()).toBe(false)
   expect(autostart.get()).toBe(false)
   expect(autostart.set(true)).toBe(true)
+})
+
+test('follows the app to another folder, but only if the user left it on', ({}, testInfo) => {
+  fs.mkdirSync(testInfo.outputDir, { recursive: true })
+  const app = fakeApp(testInfo.outputDir)
+  const autostart = createAutostart(app, 'win32')
+  autostart.enableOnce()
+  app.moveTo('D:\\Covemind\\Covemind.exe')
+  expect(autostart.get()).toBe(false)
+  expect(autostart.enableOnce()).toBe(false) // no second welcome balloon
+  expect(autostart.get()).toBe(true)
+  autostart.set(false)
+  app.moveTo('E:\\Covemind\\Covemind.exe')
+  autostart.enableOnce()
+  expect(autostart.get()).toBe(false)
 })
 
 test('does nothing when the choice cannot be remembered, in development or off Windows', ({}, testInfo) => {

@@ -30,7 +30,7 @@
  {"group": "speech", "request": "set a timer for five minutes please", "expect": {"tool": "create_reminder_or_timer"}, "args": {"trigger_in_seconds": 300}},
  {"group": "speech", "request": "remind me to take my medicine every day at nine", "expect": {"ask": "9:00 in the morning or 9:00 at night"}},
  {"group": "speech", "request": "open what's app", "expect": {"local": "_open_url_local"}, "args": {"url": "https://web.whatsapp.com"}},
- {"group": "speech", "request": "add eggs and bread to my to do list", "expect": {"tool_any": ["manage_personal_notes_and_todos"]}, "needs_ai": true},
+ {"group": "speech", "request": "add eggs and bread to my to do list", "expect": {"tool_any": ["manage_personal_notes_and_todos"]}},
  {"group": "speech", "request": "what time is it now", "expect": {"local": "_local_time"}},
  {"group": "speech", "request": "tell me the time", "expect": {"tool_any": ["_local_time"]}, "needs_ai": true},
  {"group": "speech", "request": "volume up", "expect": {"tool_any": ["control_windows_setting", "press_key"]}, "needs_ai": true},
