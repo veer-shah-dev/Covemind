@@ -578,6 +578,34 @@ def has_second_job(text: str) -> bool:
                 or re.search(r"\w\s*(?:,|\b(?:and|then))\s*(?:please\s+)?(?:set|start)\s+(?:an?\s+)?(?:\w+\s+)?(?:timer|alarm|reminder)\b", text, re.I))
 
 
+# Where the reason or a story begins: "..., i have an exam tomorrow", "... because the test is on monday".
+_NEW_CLAUSE = re.compile(r"[,;]|\.\s|\b(?:because|coz|cuz|bcoz|bcz|since)\b|\s(?=(?:i|we)(?:'m|'ve|'ll|\s+(?:have|am|are|will|need|must|got|gotta))\b)", re.I)
+_TELLS = re.compile(r"\b(?:is|are|am|was|have|has|got|will|starts?|begins?|ends?|need|must|gotta|going|comes?|coming|leaves?|expires?)\b|'(?:s|m|ve|ll)\b", re.I)
+
+
+def _day_of_something_else(clean: str, full: Parsed) -> Optional[tuple[Parsed, str]]:
+    """
+    "remind me at 8 pm to study, i have an exam tomorrow": tomorrow is the exam's day. Returns the request without
+    that day, and its own words, when the day came only from the other clause and makes a difference.
+    """
+    if full.question or full.repeat_seconds is not None or not (full.day or full.day_offset or full.weekday is not None):
+        return None
+    start = _TRIGGER.search(clean) or _TIMER.match(clean)
+    parts = [(clean[:start.start()], clean[start.start():])] if start and start.start() else []  # "i have a test tomorrow, remind me at 8 pm"
+    parts += [(clean[m.end():], clean[:m.start()]) for m in list(_NEW_CLAUSE.finditer(clean))[:6] if start and m.start() >= start.end()]
+    for story, request in parts:
+        own, rest = parse_time(request, timer=full.timer)
+        if not (own.clock or own.delta) or own.question or own.day or own.day_offset is not None or own.weekday is not None:
+            continue
+        other, words = parse_time(story)
+        if other.clock or other.delta or not (other.day or other.day_offset or other.weekday is not None) or not _TELLS.search(words):
+            continue
+        own = replace(own, wake=bool(re.search(r"\bwake\s+me|\balarm\b", request, re.I)))
+        if resolve(own).when != resolve(replace(full, wake=own.wake)).when:
+            return own, rest
+    return None
+
+
 def parse_reminder(text: str) -> Optional[Parsed]:
     """Understand "remind me ...", "set a timer ...", "wake me up ...". None when it isn't one."""
     clean = re.sub(r"[’‘`]", "'", text).strip()
@@ -612,6 +640,11 @@ def parse_reminder(text: str) -> Optional[Parsed]:
         parsed = replace(parsed, question="Should I remind you today or tomorrow, and at what time?")
     elif re.search(r"\bremind\s+me\b|(?:\bmin(?:ute)?s?|\bhours?|\banother|\bsecond|,|\band)\s+(?:an?\s+)?(?:timer|alarm)\b", after, re.I):
         parsed = replace(parsed, question=_ONE_TIME_EACH, resumable=False)  # two reminders in one sentence
+    elif (own := _day_of_something_else(clean, parsed)):
+        # "every day at 8 pm to study, exam is on monday" is clear without the day
+        parsed = own[0] if own[0].repeat_days else replace(own[0], question="Should I remind you today, or on another day? Please say the day.")
+        m = _TRIGGER.search(own[1])
+        title = _tidy(own[1][m.end():]) if m else title
     return replace(parsed, title=title or fallback, wake=wake)
 
 
@@ -638,6 +671,8 @@ def parse_answer(pending: Parsed, text: str) -> Optional[Parsed]:
                               ("dopahar|dopaher|bapore", "afternoon"), ("kal|kaa?le", "tomorrow"), ("parson?", "day after tomorrow")):
         text = re.sub(rf"\b(?:{hinglish})\b(?:\s+(?:ko|me|mein))?", english, text, flags=re.I)
     text = re.sub(r"(\d)\s*ba?je\b", r"\1 o'clock", text, flags=re.I)
+    # "the morning one" chooses; it is no 1 o'clock
+    text = re.sub(rf"\b({_PART_WORDS}|[ap]\.?m\.?|noon|midnight)\s+one\b(?!\s*(?:o'|\d|[ap]\.?m\b|{_MIN_WORDS}))", r"\1", text, flags=re.I)
     text = re.sub(r"(\d+\s*(?:min(?:ute)?s?|hours?))\s+(?:baad|me|mein)\b", r"in \1", text, flags=re.I)
     m = re.fullmatch(rf"\W*(?:(?:it's|its|in|at|the)\s+)*{_AMPM}(?:\s+please)?\W*", text, re.I)
     if m and pending.clock and not pending.clock[2]:

@@ -215,6 +215,11 @@ class IntentClassifier:
             return "_open_url_local", {"url": self._URL_SHORTCUTS[squashed]}
 
         # If it looks like a URL
+        link = re.search(r"https?://\S+", match.group(1))
+        if link:
+            return "_open_url_local", {"url": link.group(0)}
+        if " " in target and target.endswith((".com", ".org", ".io", ".net", ".edu")):
+            return None
         if target.startswith(("http://", "https://", "www.")) or target.endswith((".com", ".org", ".io", ".net", ".edu")):
             url = target if target.startswith("http") else f"https://{target}"
             return "_open_url_local", {"url": url}

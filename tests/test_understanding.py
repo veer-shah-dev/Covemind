@@ -102,8 +102,16 @@ def test_times_that_were_dropped_or_taken_back(monkeypatch):
                  "remind me to check oven in 10 mins and call mom tomorrow", "set 5 min timer for maggi, 10 min timer for egg",
                  "remind me at 6 pm wait no", "remind me at 6 pm, scratch that"):
         assert ask(text).question, text
+    for text in ("remind me at 8 pm to study, i have an exam tomorrow", "remind me to study at 7 pm because exam is on monday",
+                 "i have a test tomorrow, remind me at 8 pm to study", "remind me to fill the form at 5 pm, last date is 10 jan"):
+        parsed = reminder_time.parse_reminder(text)  # the day may be the exam's: asked, and "today" completes it
+        assert ask(text).question and reminder_time.resolve(reminder_time.parse_answer(parsed, "today")).when.day == 1, text
+    assert ask("remind me every day at 8 pm to study, exam is on monday").when == datetime(2027, 1, 1, 20, 0)
+    alarm = reminder_time.parse_reminder("set an alarm for 6")
+    assert reminder_time.resolve(reminder_time.parse_answer(alarm, "the morning one")).when == datetime(2027, 1, 2, 6, 0)
     for text, when in (("remind me at 6 pm to pay rent so i don't forget it", (1, 18, 0)), ("remind me on monday at 10 am to call jio and cancel it", (4, 10, 0)),
-                       ("remind me 5 tarikh ko 10 am to pay emi", (5, 10, 0)), ("remind me at 10 to 6 to call", (1, 17, 50)),
+                       ("remind me 5 tarikh ko 10 am to pay emi", (5, 10, 0)), ("wake me up at 6 am, i have an exam tomorrow", (2, 6, 0)),
+                       ("remind me tomorrow at 5 pm because i have a class", (2, 17, 0)), ("remind me at 10 to 6 to call", (1, 17, 50)),
                        ("remind me on 4 jan at 8 pm to pay the fee by 5 jan", (4, 20, 0))):
         assert ask(text).when == datetime(2027, 1, *when), text
     tomorrow = reminder_time.parse_reminder("remind me tomorrow at midnight to call")
@@ -512,6 +520,17 @@ def test_an_answer_to_the_ais_question_goes_to_the_ai(monkeypatch):
     orchestrator._with_open_question("book a table for dinner")  # the AI answers: "For what time?"
     assert orchestrator._create_plan("8 pm", "chat")[0].tool_name is None
     reminder_time.earlier_words.set("")
+
+
+def test_a_new_sentence_can_bring_the_missing_time():
+    orchestrator = AssistantOrchestrator(brain=None)
+    orchestrator._create_plan("remind me to call nani", "chat")
+    assert orchestrator._create_plan("remind me at 6 pm", "chat")[0].input_variables["title"] == "call nani"
+
+
+@pytest.mark.parametrize("text", ["show me my todo list", "show me my todos", "open my todo list"])
+def test_my_todo_list_is_no_file_search(text):
+    assert _plan(text)[0].input_variables == {"action": "list", "category": "all"}
 
 
 def test_half_past_midnight_tonight_and_lunch(monkeypatch):
