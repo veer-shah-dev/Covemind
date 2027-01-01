@@ -439,6 +439,7 @@ def create_reminder_or_timer(title: str, trigger_in_seconds: int = 0, message: s
     if question:
         return {"success": False, "error": question, "next_step": "Ask the user this now. Don't try another time yourself."}
 
+    reminder_time.count_reminder_set()
     reminder_id = f"rem_{uuid.uuid4().hex[:8]}"
     trigger_epoch = schedule.when.timestamp()
     seconds_left = round(trigger_epoch - time.time())
@@ -941,6 +942,25 @@ def _save_todos(todos: List[Dict[str, Any]]) -> None:
         json.dump(todos, f, indent=2)
 
 
+def _find_todo(items: list[dict], item_id: str, words: str) -> tuple[Optional[dict], Optional[str]]:
+    """The one item that is meant, or what to tell the user. Never just the first that looks similar."""
+    for item in items:
+        if item_id and item.get("item_id") == item_id:
+            return item, None
+    key = (item_id or words or "").strip().lower()
+    if key:
+        names = [(i, {str(i.get("title", "")).lower(), str(i.get("content", "")).lower()}) for i in items]
+        found = ([i for i, n in names if key in n]
+                 or [i for i, n in names if any(re.search(rf"(?<!\w){re.escape(key)}(?!\w)", t) for t in n)]
+                 or [i for i, n in names if len(key) > 2 and any(key in t for t in n)])
+        found = [i for i in found if i.get("status") != "completed"] or found
+        if len(found) == 1:
+            return found[0], None
+        if found:
+            return None, f"Which one do you mean: {', '.join(repr(i.get('content') or i.get('title')) for i in found[:5])}?"
+    return None, f"I couldn't find '{item_id or words}' in your list."
+
+
 def manage_personal_notes_and_todos(
     action: str = "list",
     content: Optional[str] = None,
@@ -1012,19 +1032,9 @@ def manage_personal_notes_and_todos(
             }
 
         elif act == "complete":
-            search_key = (item_id or content or title or "").strip().lower()
-            target = None
-            for item in items:
-                if item_id and item.get("item_id") == item_id:
-                    target = item
-                    break
-                combined = f"{item.get('item_id', '')} {item.get('title', '')} {item.get('content', '')}".lower()
-                if search_key and search_key in combined:
-                    target = item
-                    break
-
-            if not target:
-                return {"success": False, "error": f"Item matching id='{item_id}' or content='{content or title}' not found."}
+            target, problem = _find_todo(items, item_id, content or title)
+            if problem:
+                return {"success": False, "error": problem}
 
             target["status"] = "completed"
             target["completed_at"] = datetime.now(timezone.utc).isoformat()
@@ -1039,24 +1049,11 @@ def manage_personal_notes_and_todos(
             }
 
         elif act == "delete":
-            search_key = (item_id or content or title or "").strip().lower()
-            idx_to_remove = None
-            removed_item = None
-            for idx, item in enumerate(items):
-                if item_id and item.get("item_id") == item_id:
-                    idx_to_remove = idx
-                    removed_item = item
-                    break
-                combined = f"{item.get('item_id', '')} {item.get('title', '')} {item.get('content', '')}".lower()
-                if search_key and search_key in combined:
-                    idx_to_remove = idx
-                    removed_item = item
-                    break
+            removed_item, problem = _find_todo(items, item_id, content or title)
+            if problem:
+                return {"success": False, "error": problem}
 
-            if idx_to_remove is None:
-                return {"success": False, "error": f"Item matching id='{item_id}' or content='{content or title}' not found."}
-
-            items.pop(idx_to_remove)
+            items.remove(removed_item)
             _save_todos(items)
             return {
                 "success": True,

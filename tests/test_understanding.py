@@ -19,6 +19,9 @@ def _plan(text):
     "i finally organized my whole desktop myself today, proud of me", "yesterday i cleaned up my downloads folder",
     "pls don't mute the volume", "i told you not to mute the volume", "stop organizing my downloads folder", "should i empty the recycle bin?",
     "can you not organize my downloads folder", "mom organized my documents folder", "my desktop is so untidy", "don't play any music",
+    "i dont want you to mute the volume", "no need to mute the volume", "did you mute the volume", 'what does "mute the volume" mean',
+    "why does my pc mute the volume by itself", "shall i empty the recycle bin", "i'll empty the recycle bin later", "you must not organize my desktop",
+    "write a python script to organize my downloads folder", "i am done with gym mark it as done", "mark is done with his homework",
     "complete this sentence: when all is said and done", "i already muted my volume", "don't empty the recycle bin", "never organize my desktop",
     "write an essay on how weather affects farmers", "write me a short poem about the weather",
     "homework: write 5 lines on why weather changes",
@@ -31,6 +34,8 @@ def test_stories_and_writing_tasks_start_no_action(text):
 @pytest.mark.parametrize("text,tool", [
     ("don't worry, just mute the volume", "control_windows_setting"), ("never mind. what's the weather in surat", "get_weather"),
     ("i just finished my homework, show my to-do list", "manage_personal_notes_and_todos"),
+    ("can you please mute my volume", "control_windows_setting"), ("open notepad, don't close it", "open_application"),
+    ("organize my downloads but don't delete anything", "smart_organize_folder"), ('add "stop writing late" to my todo list', "manage_personal_notes_and_todos"),
     ("organize my desktop", "smart_organize_folder"), ("i want to organize my desktop", "smart_organize_folder"),
     ("i need the weather in surat", "get_weather"), ("empty the recycle bin", "control_windows_setting"),
 ])
@@ -262,6 +267,11 @@ def test_a_shortened_tool_name_gets_a_hint_and_runs_nothing():
     ("remind me at 18:30 hrs to call mom", ("call mom", 18, 30)), ("remind me at 1:30 pm to eat", ("eat", 13, 30)),
     ("remind me at 5 pm to invite people, actually 3 friends", ("invite people, actually 3 friends", 17, 0)),
     ("remind me at 5 pm to play kal ho na ho", ("play kal ho na ho", 17, 0)), ("don't forget to remind me at 5 pm to call mom", ("call mom", 17, 0)),
+    ("remind me to take medicine at 8 in the morning and 8 at night", None), ("remind me at 6 and 7", None), ("set an alarm for 6 and 7 am", None),
+    ("remind me every day at 8 in the morning and 8 in the evening", None), ("set a 5 minute timer and a 10 minute timer", None),
+    ("remind me in 10 minutes and 20 minutes", None), ("remind me in 1 hour wait 2 hours", None), ("remind me at 5:3 pm", None),
+    ("remind me tomorrow at midnight", None), ("remind me at 5;30 pm to eat", ("eat", 17, 30)), ("remind me at 6 make it 7 to eat", ("eat", 19, 0)),
+    ("remind me at 5 to buy milk and 6 eggs", ("buy milk and 6 eggs", 17, 0)), ("remind me in 1 hour and 30 minutes to go", ("go", 14, 17)),
     ("remind me at 6 pm to call mom, actually 1 hour earlier", None), ("remind me at 5 pm kal to call nani", None),
     ("kal exam tha, remind me at 5 pm to rest", None),
 ])
@@ -289,6 +299,10 @@ def test_an_answer_only_the_ai_can_read_keeps_its_question():
         sent = orchestrator._with_open_question("subah wala")
         assert "call nani tomorrow at 7" in sent and sent.endswith("subah wala")
         assert reminder_time.earlier_words.get() == "remind me to call nani tomorrow at 7"
+        # It stays open for a real answer, but a bare number may belong to what was said in between.
+        assert orchestrator._create_plan("6", "chat")[0].tool_name is None
+        assert orchestrator._create_plan("at 6 pm", "chat")[0].input_variables["title"] == "call nani"
+        reminder_time.count_reminder_set()  # the AI set it
         assert orchestrator._with_open_question("thanks") == "thanks" and not reminder_time.earlier_words.get()
     finally:
         reminder_time.earlier_words.set("")
@@ -364,3 +378,111 @@ def test_ai_is_told_that_a_todo_does_not_ring(monkeypatch):
         assert "will NOT ring" in add()
     finally:
         reminder_time.user_words.reset(token)
+
+
+@pytest.mark.parametrize("text,args", [
+    ("i finished the gym, mark gym as done", {"action": "complete", "item_id": "gym"}), ("mark task pay fees complete", {"action": "complete", "item_id": "pay fees"}),
+    ("copy hello world to clipboard", {"action": "write", "content": "hello world"}),
+    ("whats the weather tomorrow in delhi", {"location": "delhi"}), ("weather in anand, gujarat", {"location": "anand, gujarat"}),
+    ("surat ka weather", {"location": "surat"}), ("weather for tomorrow", {"location": ""}),
+])
+def test_the_right_words_reach_the_tool(text, args):
+    assert args.items() <= _plan(text)[0].input_variables.items()
+
+
+def test_only_the_todo_that_is_meant_is_completed_or_deleted(monkeypatch):
+    items = [{"item_id": f"todo_{i}", "title": t, "content": t, "status": "pending", "category": "todo"}
+             for i, t in enumerate(["pay electricity bill", "gym", "pay phone bill"])]
+    monkeypatch.setattr(everyday_tools, "_load_todos", lambda: items)
+    monkeypatch.setattr(everyday_tools, "_save_todos", lambda i: None)
+    manage = everyday_tools.manage_personal_notes_and_todos
+    assert not manage("complete", item_id="i")["success"]
+    assert "Which one" in manage("delete", item_id="bill")["error"] and len(items) == 3
+    assert manage("complete", item_id="gym")["success"] and [i["status"] for i in items] == ["pending", "completed", "pending"]
+    assert manage("delete", item_id="phone bill")["success"] and [i["title"] for i in items] == ["pay electricity bill", "gym"]
+
+
+def test_an_answer_never_completes_an_older_question():
+    orchestrator = AssistantOrchestrator(brain=None)
+    orchestrator._create_plan("remind me to call nani", "chat")
+    orchestrator._create_plan("remind me every month to pay rent", "chat")
+    assert orchestrator._create_plan("9 am", "chat")[0].tool_name is None
+    # Two questions in a row: the AI still hears what it is about.
+    orchestrator._create_plan("remind me to call nani", "chat")
+    orchestrator._create_plan("kal 7 baje", "chat")
+    try:
+        assert "call nani, kal 7 baje" in orchestrator._with_open_question("subah wala time")
+    finally:
+        reminder_time.earlier_words.set("")
+
+
+def test_half_past_midnight_tonight_and_lunch(monkeypatch):
+    monkeypatch.setattr(reminder_time, "now_local", lambda: datetime(2027, 1, 1, 0, 30))
+    schedule = reminder_time.resolve(reminder_time.parse_reminder("remind me tonight at 1 am"))
+    assert schedule.when == datetime(2027, 1, 1, 1, 0)
+    lunch = reminder_time.parse_reminder("remind me tomorrow at 12:30 to have lunch")
+    assert "afternoon" in reminder_time.resolve(lunch).question
+    assert reminder_time.resolve(reminder_time.parse_answer(lunch, "afternoon")).when == datetime(2027, 1, 2, 12, 30)
+
+
+def _engine_with_reminders(monkeypatch):
+    from core.brain.reasoning_engine import ReasoningEngine
+    from core.brain.tool_router import ToolRouter
+    saved = []
+    monkeypatch.setattr(everyday_tools, "_load_reminders", lambda: [])
+    monkeypatch.setattr(everyday_tools, "_save_reminders", lambda r: saved.extend(r))
+    monkeypatch.setattr(everyday_tools, "_schedule", lambda *a: None)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    router = ToolRouter()
+    router.register_callable(everyday_tools.create_reminder_or_timer, category="everyday")
+    engine = ReasoningEngine(api_key="")
+    engine.groq_key = engine.openai_key = engine.ollama_host = None
+    engine._tools = router.get_all_callables()
+    return engine, engine._tools[0], saved
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_an_ai_that_acts_without_a_word_is_answered_for(monkeypatch, stream):
+    engine, act, saved = _engine_with_reminders(monkeypatch)
+
+    def silent(_):
+        act(title="wake up", when="tomorrow at 9 am")
+        return SimpleNamespace(text="")
+
+    engine._client = SimpleNamespace(chats=None)
+    engine._session_chats["default:default"] = SimpleNamespace(send_message=silent, send_message_stream=lambda m: iter([silent(m)]))
+    said = "kal subah 9 baje utha dena"
+    reply = "".join(engine.stream_message(said, "sys")) if stream else engine.send_message(said)
+    assert len(saved) == 1 and reply == "Done: wake up: tomorrow at 9:00 AM."
+
+
+def test_a_used_time_or_a_greeting_is_no_time_for_the_next_reminder(monkeypatch):
+    engine, act, saved = _engine_with_reminders(monkeypatch)
+    wanted = []
+    engine._client = SimpleNamespace(chats=None)
+    engine._session_chats["default:default"] = SimpleNamespace(send_message=lambda _: (act(title="x", when=wanted[-1]), SimpleNamespace(text="ok"))[1])
+    for said, when, total in (("kal subah 9 baje utha dena", "tomorrow at 9 am", 1), ("mummy ko call karna bhi yaad dila dena", "tomorrow at 5 pm", 1),
+                              ("good morning bro", "tomorrow at 7 pm", 1), ("kal 7 baje fees bharna hai yaad dila dena", "tomorrow at 7 pm", 1),
+                              ("shaam ko", "tomorrow at 7 pm", 2)):
+        wanted.append(when)
+        engine.send_message(said)
+        assert len(saved) == total, said
+
+
+def test_a_refused_tool_is_not_reported_as_done(monkeypatch):
+    engine, act, saved = _engine_with_reminders(monkeypatch)
+
+    def refused_then_fails(_):
+        act(title="x", when="tomorrow at 9 am")
+        raise RuntimeError("503 UNAVAILABLE")
+
+    engine._client = SimpleNamespace(chats=SimpleNamespace(create=lambda **k: SimpleNamespace(send_message=lambda m: SimpleNamespace(text="When?"))))
+    engine._session_chats["default:default"] = SimpleNamespace(send_message=refused_then_fails)
+    assert engine.send_message("yaad dila dena") == "When?" and not saved
+
+
+def test_opening_a_folder_counts_as_done(monkeypatch):
+    from core.brain.verifier import ResultVerifier
+    monkeypatch.setattr("psutil.process_iter", lambda *a, **k: iter([SimpleNamespace(info={"pid": 1, "name": "explorer.exe"})]))
+    for name, fine in (("downloads", True), ("file explorer", True), ("spotify", False)):
+        assert ResultVerifier.verify_tool_result("open_application", {"app_name": name}, f"Launched '{name}' successfully.").verified == fine

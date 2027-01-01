@@ -103,6 +103,7 @@ class ReasoningEngine:
         self._system_prompt = ""
         self._session_chats: dict[str, Any] = {}
         self._session_histories: dict[str, list[dict]] = {}
+        self._acted_on: dict[str, str] = {}  # per chat, the last message that led to an action
         
         self._apply_provider_preference()
 
@@ -542,10 +543,11 @@ class ReasoningEngine:
                         "content": str(result)[:2000]
                     })
             else:
-                self._session_histories.setdefault(session_key, []).append({"role": "assistant", "content": msg.content or ""})
-                return str(msg.content or "")
+                text = msg.content or self._already_done(stopped=False) or ""
+                self._session_histories.setdefault(session_key, []).append({"role": "assistant", "content": text})
+                return str(text)
                 
-        return "Error: Maximum tool call iterations reached."
+        return self._already_done() or "Error: Maximum tool call iterations reached."
 
     def _clean_last_chat_turn(self, raw_message: str, chat: Optional[Any] = None):
         """Reset the text of the last user message in Gemini history to be the raw (non-RAG) message."""
@@ -733,7 +735,7 @@ class ReasoningEngine:
             )
             text = getattr(chat.send_message(message), "text", None)
             self._breakers["gemini_backup"].record_success()
-            return text or None
+            return text or self._already_done(stopped=False)  # None lets the next AI try, so not after an action
         except Exception as e:
             self._breakers["gemini_backup"].record_failure(classify_provider_error(e), e)
             log.warning(f"[ReasoningEngine] {other} could not answer either: {str(e)[:120]}")
@@ -824,15 +826,26 @@ class ReasoningEngine:
                 and attempt < self.MAX_RETRIES - 1)
 
     @staticmethod
-    def _already_done() -> Optional[str]:
+    def _already_done(stopped: bool = True) -> Optional[str]:
         """What to tell the user when the AI fails after it acted. None when nothing was done, so asking again is safe."""
         done = turn_actions.get()
-        return f"Done: {'; '.join(done)}. (The AI service stopped before it could say more.)" if done else None
+        if not done:
+            return None
+        return f"Done: {'; '.join(done)}." + (" (The AI service stopped before it could say more.)" if stopped else "")
 
     def _said(self, message: str, session_id: Optional[str], user_id: Optional[str]) -> str:
         """The user's last few messages: an answer like "in the morning" belongs to the one before it."""
-        history = self._session_histories.get(self._make_session_key(session_id, user_id), [])
-        return "\n".join([t["content"] for t in history if t.get("role") == "user" and t.get("content")][-3:] + [earlier_words.get(), message])
+        key = self._make_session_key(session_id, user_id)
+        said = [t["content"] for t in self._session_histories.get(key, []) if t.get("role") == "user" and t.get("content")]
+        if self._acted_on.get(key) in said:  # a time used for one reminder says nothing about the next
+            said = said[len(said) - said[::-1].index(self._acted_on[key]):]
+        return "\n".join(said[-3:] + [earlier_words.get(), message])
+
+    def _end_turn(self, said: str, session_id: Optional[str], user_id: Optional[str]) -> None:
+        if turn_actions.get():
+            self._acted_on[self._make_session_key(session_id, user_id)] = said[:1200]
+        user_words.set(None)
+        turn_actions.set(None)
 
     def send_message(self, message: str, raw_message: Optional[str] = None, session_id: Optional[str] = None,
                      user_id: Optional[str] = None) -> str:
@@ -841,8 +854,7 @@ class ReasoningEngine:
         try:
             return self._send_message(message, raw_message=raw_message, session_id=session_id, user_id=user_id)
         finally:
-            user_words.set(None)
-            turn_actions.set(None)
+            self._end_turn(raw_message or message, session_id, user_id)
 
     def stream_message(self, message: str, system_prompt: str, raw_message: Optional[str] = None,
                        session_id: Optional[str] = None, user_id: Optional[str] = None) -> Iterator[str]:
@@ -851,8 +863,7 @@ class ReasoningEngine:
         try:
             yield from self._stream_message(message, system_prompt, raw_message=raw_message, session_id=session_id, user_id=user_id)
         finally:
-            user_words.set(None)
-            turn_actions.set(None)
+            self._end_turn(raw_message or message, session_id, user_id)
 
     def _send_message(
         self,
@@ -876,7 +887,7 @@ class ReasoningEngine:
                     response = chat.send_message(message)
                     self._breakers["gemini"].record_success()
                     self._clean_last_chat_turn(raw_msg, chat=chat)
-                    text = getattr(response, "text", None)
+                    text = getattr(response, "text", None) or self._already_done(stopped=False)
                     history.append({"role": "user", "content": raw_msg})
                     history.append({"role": "assistant", "content": text or ""})
                     return text or "[Covemind returned an empty response]"
@@ -952,6 +963,9 @@ class ReasoningEngine:
                             full_response += chunk.text
                             yield chunk.text
 
+                if not full_response:  # it acted without a word
+                    full_response = self._already_done(stopped=False) or ""
+                    yield full_response
                 self._breakers["gemini"].record_success()
                 history.append({"role": "user", "content": raw_msg})
                 history.append({"role": "assistant", "content": full_response})

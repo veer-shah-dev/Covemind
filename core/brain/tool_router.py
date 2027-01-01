@@ -576,6 +576,9 @@ class ToolRouter:
                 error_msg = f"Tool '{name}' execution timed out after {timeout_sec}s."
                 error_log.error(error_msg)
                 
+                if turn_actions.get() is not None and name not in SAFE_TO_REPEAT:
+                    turn_actions.get().append(f"I started it, but it took too long, so please check whether it finished ({name.replace('_', ' ')})")
+
                 # Signal cooperative cancellation if available
                 if cancellation_token and hasattr(cancellation_token, "set"):
                     cancellation_token.set()
@@ -642,8 +645,9 @@ class ToolRouter:
 
             # Remembered so that a request is never carried out twice when the AI drops out halfway.
             done = turn_actions.get()
-            if done is not None and name not in SAFE_TO_REPEAT and args.get("action") != "list":
-                ok = ver_res.verified and not is_error_str
+            refused = is_error_str or isinstance(result, dict) and result.get("success") is False  # nothing happened
+            if done is not None and name not in SAFE_TO_REPEAT and args.get("action") not in ("list", "read", "history") and not refused:
+                ok = ver_res.verified
                 done.append(_in_plain_words(result) if ok else f"I tried, but could not confirm it: {ver_res.details or result_summary}")
 
             # If post-conditions were unverified or tool returned error, fail execution

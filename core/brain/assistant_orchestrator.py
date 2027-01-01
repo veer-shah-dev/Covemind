@@ -100,8 +100,14 @@ _NOT_A_COMMAND = re.compile(
     r"|^(?:write|compose|create|make|give me|tell me)\s+(?:me\s+)?(?:an?\s+|some\s+)?(?:[a-z]+\s+){0,2}(?:essay|poem|story|paragraph|speech|song|joke|letter)\b", re.I)
 
 
-_DONT = re.compile(r"\b(?:don'?t|do not|never|not to|stop|(?:can|could) you not|shouldn'?t)\s+(?:\w+\s+)?(?:mut|empty|clear|organi[sz]|clean|declutter|tidy"
-                   r"|delet|remov|lock|open|clos|shut|creat|writ|copy|undo)\w*", re.I)
+def _asks_to(command: str, verbs: str) -> bool:
+    """
+    True when a part of the sentence starts with the verb: "mute the volume", "can you mute ...", "never mind, mute ...".
+    Words alone are not enough: "I told you not to mute the volume", "why does my PC mute the volume".
+    """
+    return bool(re.search(
+        r"(?:^|[,.;:!]\s*|\b(?:and|then)\s+)(?:(?:please|just|now|so|ok|okay|then|also|kindly|quickly|yes|can you|could you|would you|will you|help me(?: to)?"
+        rf"|let'?s|go ahead and|i(?: really)? (?:want|need)(?: you)? to|i'd like(?: you)? to|i would like(?: you)? to)\s+)*(?:{verbs})\b", command, re.I))
 
 
 def with_current_time(message: str) -> str:
@@ -133,7 +139,8 @@ class AssistantOrchestrator:
         self._fallback_active_task: Optional[AssistantTask] = None
         self._execution_history: list[AssistantTask] = []
         # Reminders waiting for a time, keyed by session: (what we understood, expiry)
-        self._pending_reminders: dict[str, tuple[reminder_time.Parsed, float, str]] = {}  # with the user's words
+        # What we asked about, until when, the user's words, reminders set so far, True while nothing else was said
+        self._pending_reminders: dict[str, tuple[reminder_time.Parsed, float, str, int, bool]] = {}
 
         log.info("AssistantOrchestrator online (Phase 3.5 Hardened).")
 
@@ -736,7 +743,11 @@ JSON:"""
     def _pending_reminder(self) -> Optional[reminder_time.Parsed]:
         now = time.monotonic()
         self._pending_reminders = {k: v for k, v in self._pending_reminders.items() if v[1] > now}
-        return self._pending_reminders.get(self._session_key(), (None,))[0]
+        asked = self._pending_reminders.get(self._session_key())
+        if asked and asked[3] != reminder_time.reminders_set():
+            self._pending_reminders.pop(self._session_key())  # the AI has set it in the meantime
+            return None
+        return asked[0] if asked else None
 
     def _drop_pending_reminder(self, text: str) -> bool:
         """True when `text` calls off a reminder we were asking about."""
@@ -752,10 +763,14 @@ JSON:"""
 
     def _with_open_question(self, message: str) -> str:
         """An answer the rules can't read ("subah saat baje") goes to the AI together with what it answers."""
-        asked = self._pending_reminders.pop(self._session_key(), None)
-        open_request = asked[2] if asked and asked[1] > time.monotonic() else ""
+        key = self._session_key()
+        open_request = self._pending_reminders[key][2] if self._pending_reminder() else ""
         reminder_time.earlier_words.set(open_request)
-        return f'[You just asked the user when, about their request: "{open_request}"]\n{message}' if open_request else message
+        if not open_request:
+            return message
+        # The question stays open ("what's the capital of France?" in between), but a lone "9" no longer answers it.
+        self._pending_reminders[key] = (*self._pending_reminders[key][:4], False)
+        return f'[You asked the user when, about their request: "{open_request}". If this message does not answer that, just reply to it.]\n{message}'
 
     def _ai_ready(self) -> bool:
         """An online AI that can set reminders; the offline model chats without tools."""
@@ -766,6 +781,9 @@ JSON:"""
         """Set the reminder, or ask when the time is unclear. None when this isn't about one."""
         text = re.sub(r"\s*\(Target item: .*\)$", "", user_request, flags=re.S)
         pending = self._pending_reminder()
+        asked = self._pending_reminders.get(self._session_key()) if pending else None
+        if asked and not asked[4] and re.fullmatch(r"\W*\w+\W*", text) and not re.search(r"[ap]m\b", text, re.I):
+            pending = None
         request = reminder_time.parse_reminder(text)
         parsed = request or (pending and reminder_time.parse_answer(pending, text))
         if not parsed:
@@ -775,8 +793,11 @@ JSON:"""
             return self._conversational_step(user_request)  # "remind me kal subah 7 baje": the AI can read it
         if schedule.question:
             if parsed.resumable:
+                words = text if request or not asked or asked[2].endswith(text) else f"{asked[2]}, {text}"  # keeps what it is about
                 self._pending_reminders[self._session_key()] = (
-                    parsed, time.monotonic() + self.PENDING_REMINDER_SECONDS, text)
+                    parsed, time.monotonic() + self.PENDING_REMINDER_SECONDS, words, reminder_time.reminders_set(), True)
+            else:
+                self._pending_reminders.pop(self._session_key(), None)  # an answer must not complete an older request
             return self._clarify_step(schedule.question)
         args = {"title": parsed.title, "message": parsed.title}
         if parsed.delta is not None and parsed.clock is None and not schedule.repeat:
@@ -813,12 +834,12 @@ JSON:"""
             # The AI plans both parts; a keyword rule below would do one and silently drop the reminder.
             return [self._conversational_step(user_request)]
 
-        if _NOT_A_COMMAND.match(command) or _DONT.search(user_request):
+        if _NOT_A_COMMAND.match(command) :
             # The rules below look for words anywhere: "I organized my desktop myself" would reorganize it.
             return [self._conversational_step(user_request)]
 
         # Single app launch
-        app_match = re.match(r"open\s+(?:up\s+)?(?:(?:the|my)\s+)?(.+?)(?:\s+and\s+(?:tell|verify)\b.*)?$", command)
+        app_match = re.match(r"open\s+(?:up\s+)?(?:(?:the|my)\s+)?(.+?)(?:\s+and\s+(?:tell|verify)\b.*|\s*,?\s+(?:but\s+|and\s+)?don'?t\b.*)?$", command)
         if (app_match and (" and " not in command or "running" in command)
                 and not re.match(r"an?\s|.*,", app_match.group(1))):  # "open a bank account" is no app
             app_name = app_match.group(1).strip()
@@ -1065,8 +1086,13 @@ JSON:"""
         # Weather
         if "weather" in req_lower and not re.search(
                 r"\b(?:explain|why|causes?|affects?|about how|describe|homework|essay|lines|paragraph)\b", req_lower):
-            city_match = re.search(r"weather\s+(?:like\s+)?(?:in|for|at|of)\s+([a-zA-Z\s]+?)(?:\?|$|\.|\s+today|\s+tomorrow)", user_request, re.IGNORECASE)
-            city = city_match.group(1).strip() if city_match else None
+            day = r"(?:today|tomorrow|tonight|now|right\s+now|this|next|like|please|and|over|on)\b"
+            city_match = re.search(rf"weather\s+(?:{day}\s+)*(?:in|for|at|of)\s+(?!(?:{day}|the\b|my\b))([a-zA-Z\s,]+?)(?:\s*[?.!]|\s*$|,?\s+{day})", user_request, re.IGNORECASE)
+            city = city_match.group(1).strip(" ,") if city_match else None
+            if not city and len(command.split()) <= 4:  # "weather surat", "surat ka weather today"
+                city = re.sub(rf"\b(?:weather|report|update|updates|forecast|current|check|show|get|tell|me|my|the|what|what's|whats|what'?s|is|how|how's|hows|"
+                              rf"outside|here|for|in|at|of|todays?|today's|tomorrow's|ka|ki|ke|kaisa|hai|aaj|kal|live|local|a|week|weekend|morning|evening|{day[:-2]})\b|'s\b|[^a-z\s]",
+                              " ", command).strip() or None
             # Dedicated weather service (wttr.in): reliable, no API key, no search scraping.
             # An empty location uses the user's saved city or their IP location.
             return [
@@ -1091,6 +1117,7 @@ JSON:"""
             title = re.sub(r"\s+to\s+my\s+(?:to-?do\s+)?list.*$", "", title, flags=re.IGNORECASE).strip()
             # "Add buy milk to my to-do list" -> "buy milk" (the verb is not part of the task)
             title = re.sub(r"^(?:please\s+)?(?:add|put)\s+", "", title, flags=re.IGNORECASE).strip()
+            title = re.sub(r"^([\"'])(.*)\1$", r"\2", title)
             if not title:
                 title = "New Task"
             return [
@@ -1104,11 +1131,12 @@ JSON:"""
                 )
             ]
 
-        if any(p in req_lower for p in ("complete todo", "complete to-do", "finish todo", "finish to-do", "mark todo", "mark to-do")) or \
-           re.search(r"\bmark\b.*\b(?:done|completed?|finished)\b", req_lower):
-            target = re.sub(r"^(?:mark\s+(?:the\s+)?(?:to-?do\s+|task\s+)?|complete\s+(?:the\s+)?(?:to-?do\s+|task\s+)?|finish\s+(?:the\s+)?(?:to-?do\s+|task\s+)?)", "", user_request, flags=re.IGNORECASE).strip()
-            target = re.sub(r"\s+as\s+(?:done|completed).*$", "", target, flags=re.IGNORECASE).strip()
-            target = re.sub(r"\s+(?:done|completed?|finished)\b.*$", "", target, flags=re.IGNORECASE).strip()
+        # "mark gym as done", "complete todo gym"; "mark it done" needs the AI, which knows what "it" is
+        finished = (_asks_to(command, "mark|complete|finish") and (
+            re.search(r"\bmark\s+(?:the\s+|my\s+)?(?:(?:to-?do|task)\s+)?[\"']?(?!(?:it|this|that|them|is|as|all|everything)\b)(.+?)[\"']?\s+(?:as\s+|is\s+)?(?:done|completed?|finished)\b", user_request, re.I)
+            or re.search(r"\b(?:mark|complete|finish)\s+(?:the\s+|my\s+)?to-?do\s+[\"']?(.+?)[\"']?[\s.!]*$", user_request, re.I)))
+        if finished:
+            target = finished.group(1).strip()
             return [
                 TaskStep(
                     step_id="step_1",
@@ -1120,7 +1148,7 @@ JSON:"""
                 )
             ]
 
-        if any(p in req_lower for p in ("delete todo", "delete to-do", "remove todo", "remove to-do", "delete from my to-do", "delete from my todo", "remove from my to-do", "remove from my todo", "delete from to-do", "delete from todo")) or \
+        if _asks_to(command, "delete|remove") and any(p in req_lower for p in ("delete todo", "delete to-do", "remove todo", "remove to-do", "delete from my to-do", "delete from my todo", "remove from my to-do", "remove from my todo", "delete from to-do", "delete from todo")) or _asks_to(command, "delete|remove") and \
            (("from my to-do" in req_lower or "from my todo" in req_lower or "from to-do" in req_lower or "from todo" in req_lower) and any(w in req_lower for w in ("delete", "remove"))):
             target = re.sub(r"^(?:delete|remove)\s+(?:the\s+)?(?:to-?do\s+|task\s+)?", "", user_request, flags=re.IGNORECASE).strip()
             target = re.sub(r"\s+from\s+my\s+(?:to-?do\s+)?list.*$", "", target, flags=re.IGNORECASE).strip()
@@ -1173,9 +1201,10 @@ JSON:"""
                 )
             ]
 
-        if (("to clipboard" in req_lower or "to my clipboard" in req_lower or "on clipboard" in req_lower or "on my clipboard" in req_lower) and any(w in req_lower for w in ("copy", "put", "set", "write", "save"))) or \
-           any(p in req_lower for p in ("copy to clipboard", "put on my clipboard", "put on clipboard", "set clipboard to", "write to clipboard")):
-            content = re.sub(r"^(?:copy\s+(?:this\s+)?(?:.*?to\s+(?:my\s+)?clipboard\s*:?\s*)?|put\s+(?:this\s+)?(?:.*?on\s+(?:my\s+)?clipboard\s*:?\s*)?|set\s+clipboard\s+to\s*:?\s*|write\s+to\s+clipboard\s*:?\s*)", "", user_request, flags=re.IGNORECASE).strip()
+        if _asks_to(command, "copy|put|set|write|save") and ((("to clipboard" in req_lower or "to my clipboard" in req_lower or "on clipboard" in req_lower or "on my clipboard" in req_lower) and any(w in req_lower for w in ("copy", "put", "set", "write", "save"))) or \
+           any(p in req_lower for p in ("copy to clipboard", "put on my clipboard", "put on clipboard", "set clipboard to", "write to clipboard"))):
+            between = re.search(r"\b(?:copy|put|write|save)\s+(?!(?:this\s+)?(?:to|on)\b)(?:this\s*:?\s+)?(.+?)\s+(?:to|on|in)(?:to)?\s+(?:my\s+|the\s+)?clipboard[\s.!]*$", user_request, re.I)
+            content = between.group(1).strip("\"' ") if between else re.sub(r"^(?:copy\s+(?:this\s+)?(?:.*?to\s+(?:my\s+)?clipboard\s*:?\s*)?|put\s+(?:this\s+)?(?:.*?on\s+(?:my\s+)?clipboard\s*:?\s*)?|set\s+clipboard\s+to\s*:?\s*|write\s+to\s+clipboard\s*:?\s*)", "", user_request, flags=re.IGNORECASE).strip()
             if not content:
                 content = user_request
             return [
@@ -1190,7 +1219,7 @@ JSON:"""
             ]
 
         # Folder smart organization & undo
-        if re.search(r"\b(?:clean up|organi[sz]e|preview organi[sz]ing|declutter|tidy)\b", req_lower) and any(w in req_lower for w in ("downloads", "desktop", "folder", "documents")):
+        if _asks_to(command, "clean up|organi[sz]e|preview|declutter|tidy") and re.search(r"clean up|organi[sz]|declutter|tidy", req_lower) and any(w in req_lower for w in ("downloads", "desktop", "folder", "documents")):
             target_dir = "Downloads" if "downloads" in req_lower else ("Desktop" if "desktop" in req_lower else "Documents" if "documents" in req_lower else ".")
             dry_run = "preview" in req_lower or "dry run" in req_lower or "would" in req_lower
             return [
@@ -1212,7 +1241,7 @@ JSON:"""
                 )
             ]
 
-        if any(w in req_lower for w in ("undo folder organization", "undo organization", "undo cleanup", "rollback organization")):
+        if _asks_to(command, "undo|rollback") and any(w in req_lower for w in ("undo folder organization", "undo organization", "undo cleanup", "rollback organization")):
             target_dir = "Downloads" if "downloads" in req_lower else ("Desktop" if "desktop" in req_lower else ".")
             return [
                 TaskStep(
@@ -1295,7 +1324,7 @@ JSON:"""
             ]
 
         # Everyday Windows Controls (volume, mute, task manager, settings, recycle bin)
-        if any(w in req_lower for w in ("mute my volume", "mute volume", "mute the volume", "unmute volume", "unmute")):
+        if _asks_to(command, "(?:un)?mute") and any(w in req_lower for w in ("mute my volume", "mute volume", "mute the volume", "unmute volume", "unmute")):
             return [
                 TaskStep(
                     step_id="step_1",
@@ -1307,7 +1336,7 @@ JSON:"""
                 )
             ]
 
-        if any(w in req_lower for w in ("empty recycle bin", "empty the recycle bin", "clean recycle bin")):
+        if _asks_to(command, "empty|clean") and any(w in req_lower for w in ("empty recycle bin", "empty the recycle bin", "clean recycle bin")):
             return [
                 TaskStep(
                     step_id="step_1",

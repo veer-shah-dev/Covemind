@@ -101,6 +101,19 @@ class Schedule:
     question: Optional[str] = None
 
 
+_set_count = 0
+
+
+def count_reminder_set() -> None:
+    global _set_count
+    _set_count += 1
+
+
+def reminders_set() -> int:
+    """How many reminders were set since the start: tells whether an open question was answered by the AI."""
+    return _set_count
+
+
 def now_local() -> datetime:
     return datetime.now()
 
@@ -173,10 +186,11 @@ _SPELLINGS = [(re.compile(p, re.I), new) for p, new in (
     (r"(?<!\ba\s)\bcouple\s+of\b", "a couple of"),
     (r"\band\s+half\b", "and a half"),
     # "at 4, no wait, make it 5 pm": only the corrected time counts. It must be a whole time ("actually 3 friends" isn't).
-    (r"\b(at|for|in)\s+\d[\d:.]*\s*(?:[ap]\.?m\.?|min(?:ute)?s?|hours?)?[\s,.]*\b(?:no\s*,?\s*(?:wait|sorry)|wait\s+no|sorry|i\s+mean|actually)\b"
+    (r"\b(at|for|in)\s+\d[\d:.]*\s*(?:[ap]\.?m\.?|min(?:ute)?s?|hours?)?[\s,.]*\b(?:no\s*,?\s*(?:wait|sorry)|wait\s+no|sorry|i\s+mean|actually|make\s+it)\b"
      r"[\s,]*(?:no\b[\s,]*)?(?:i\s+mean\s+)?(?:make\s+it\s+)?(?:(at|in)\s+)?"
      r"(?=\d{1,2}(?:[:.][0-5]\d)?\s*(?:[ap]\.?m\b\.?|min(?:ute)?s?|hours?)?\s*(?:$|[,.!?]|(?:to|for|please|today|tomorrow|tonight|in|on)\b))",
      lambda m: f"{m.group(2) or m.group(1)} "),
+    (r"(?<![\d:])(\d{1,2})(?:[;,]|\s*\.\s*|\s*[:;]\s+|\s+[:;]\s*)([0-5]\d)(?=\s*[ap]\.?m\b)", r"\1:\2"),  # "5;30 pm", "5 . 30 pm"
     (r"(?:(?<=\bin )|(?<=\btimer for ))(\d{1,2}):([0-5]\d)\s*(?:hours|hrs)\b", r"\1 hours \2 minutes"),  # "in 1:30 hours"
     (r"\b([01]?\d|2[0-3]):?([0-5]\d)\s*(?:hours|hrs)\b", r"\1:\2"),                                # "at 18:30 hrs", "0700 hrs"
     (rf"\b(hours?|hrs?)\s+(?:and\s+)?(\d{{1,2}}|{_MIN_WORDS})(?=\s*(?:$|[,.!?]|to\b))", r"\1 \2 minutes"),  # "1 hour and 15"
@@ -307,6 +321,9 @@ def parse_time(text: str, *, timer: bool = False, bare: bool = False) -> tuple[P
         m = t.take(rf"\b(?:for\s+)?(?P<dur>{_DUR})")
     if m:
         delta = _duration(m.group("dur"))
+        units = [u[0].lower() for u in re.findall(rf"{_NUM}\s*({_UNIT})", m.group("dur"), re.I)]
+        if len(set(units)) < len(units):  # "in 10 minutes and 20 minutes"
+            ask(ASK_LENGTH if timer else ASK_WHEN)
         if delta.total_seconds() % 86400 == 0 and delta.days:
             found["day_offset"] = delta.days
             found["delta"] = delta          # same time of day unless a clock time is given too
@@ -401,6 +418,8 @@ def parse_time(text: str, *, timer: bool = False, bare: bool = False) -> tuple[P
             start = 0
             if value not in clocks:
                 clocks.append(value)
+            if "midnight" in (m.groupdict().get("word") or "").lower() and days_seen and found.get("part") != "night" and found.get("day_offset") != 0 and not repeating:
+                ask("Midnight at the start or at the end of that day? Please say it like \"Saturday at 12 am\", which is its very beginning.")
     if bare and not clocks and "delta" not in found:
         m = re.fullmatch(rf"[\s\x00]*(?P<h>{_HOUR})(?:[.\s](?P<m>\d{{2}}|{_MIN_WORDS}))?[\s\x00.!?]*", t.text, re.I)
         value = _clock(m) if m else None
@@ -428,6 +447,13 @@ def parse_time(text: str, *, timer: bool = False, bare: bool = False) -> tuple[P
                 found.pop("delta")
             else:
                 ask(ASK_WHEN)
+
+    # A second time right next to the first: "at 6 and 7", "8 in the morning and 8 at night", "in 1 hour wait 2 hours", "5:3 pm".
+    if re.search(rf"\x00[\s,]*(?:(?:and|or|&|no|wait|then|but|maybe|actually|sorry|another|an?|one|timer|alarm|reminder|for|at|in|again|also|set|it|to)\b[\s,]*)+"
+                 rf"{_HOUR}(?::\d\d)?\s*(?:$|[,.!?\x00]|(?:to|at\s+night|in\s+the|[ap]\.?m|noon|{_UNIT[:-2]}|o'?clock)\b)"
+                 rf"|\b(?:at|for)\s+{_HOUR}\s*(?:,|and|or|&)\s*\x00"  # "for 6 and 7 am"
+                 rf"|\d[:;]\s*(?:\x00|\d(?!\d))|(?:^|\s){_HOUR}\s*[:;.]?\s*\x00\s*(?:[ap]\.?m)\b", t.text, re.I):
+        ask(_ONE_TIME_EACH if "delta" not in found else ASK_LENGTH if timer else ASK_WHEN, resumable="delta" in found)
 
     # Time words nobody claimed mean we may have misunderstood: ask, don't guess.
     loose = [m for m in re.finditer(r"[a-z']+", t.text, re.I) if not _NOT_A_TRIGGER.search(t.text[:m.start()])]
@@ -542,7 +568,7 @@ def _tidy(text: str) -> str:
     return text.strip(" ,.;:!?-")[:200]
 
 
-_ANSWER_WORDS = re.compile(r"\b(?:ji|bhai|bro|yaar|maybe|no|thanks?|thank\s+you|you|actually|sorry|sir|then|that's|would|be|good|fine|well|ist|of|from|starting|at|in|the|on|it|its|it's|is|make|set|do|ok|okay|yes|yeah|please|um+|uh+|for|around|"
+_ANSWER_WORDS = re.compile(r"\b(?:ji|bhai|bro|yaar|maybe|no|thanks?|thank\s+you|you|actually|sorry|sir|then|that's|that|let's|lets|say|works|how|what|about|guess|think|would|be|good|fine|well|ist|of|from|starting|at|in|the|on|it|its|it's|is|make|set|do|ok|okay|yes|yeah|please|um+|uh+|for|around|"
                            r"about|sharp|i|mean|meant|said|time|one|o'?clock|early|late|every)\b", re.I)
 
 
@@ -591,6 +617,8 @@ def _apply_part(hour: int, part: str) -> tuple[int, int]:
 def _ask_am_pm(hour: int, minute: int) -> str:
     if hour == 12 and not minute:
         return "Is that 12 noon or 12 midnight?"
+    if hour == 12:
+        return f"Is that 12:{minute:02d} in the afternoon or 12:{minute:02d} at night?"
     return f"Is that {hour}:{minute:02d} in the morning or {hour}:{minute:02d} {'at night' if hour in (8, 9, 10, 11, 12) else 'in the evening' if hour in (5, 6, 7) else 'in the afternoon'}?"
 
 
@@ -643,6 +671,8 @@ def resolve(p: Parsed, now: Optional[datetime] = None) -> Schedule:
         certain = True
     elif certain and p.part == "night" and hour < 5:
         extra = 1  # "tonight at 1 am", "midnight tonight"
+    if extra and now.hour < 5 and day in (None, today) and datetime(today.year, today.month, today.day, hour, minute) > now:
+        extra = 0  # said after midnight, "tonight at 1" is still to come in this night
     if days is not None:
         extra = 0  # "every day at 12 at night" is simply every midnight
         if not certain and p.wake:
@@ -740,6 +770,7 @@ def _said_hours(said: str) -> set[int]:
 def question_if_ai_guessed(schedule: Schedule, when: str) -> Optional[str]:
     """The question to ask when the AI filled in a time, or a morning/evening, that the user never said."""
     said = user_words.get()
+    said = said and re.sub(r"\b(?:good\s+(?:morning|afternoon|evening|night)|gm|gn)\b", "", said, flags=re.I)  # a greeting is no time
     if said is None or schedule.question or not schedule.when:
         return None
     # "in 2 hours" is a wait; "in 7 days at 10 am" names an hour, which must be the user's.
