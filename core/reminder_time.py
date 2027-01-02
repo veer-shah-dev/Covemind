@@ -181,6 +181,8 @@ def _clock(m: re.Match) -> Optional[tuple[int, int, bool]]:
 
 _SPELLINGS = [(re.compile(p, re.I), new) for p, new in (
     (r"[’‘`]", "'"),
+    # Missed, a repeating reminder would ring once and never again. Only before a time word: Evey is also a name.
+    (rf"\b(?:every\s+single|(?:evr?r?e?y|eve+yr|eevry|everry|ever)(?:\s+single)?)(?=\s+(?:{_NUM}|other|{_UNIT}|{_WD_ANY}|{_PART}|days?|weeks?|weekdays?|weekends?|months?|years?)\b)", "every"),
     (r"\b(?:dialy|daliy|dayly|evr?r?yday|everday|evry\s*day|every\s+day)\b", "everyday"),
     # "kal" can also be yesterday ("kal exam tha"), but not right next to the request
     (r"(?:^(?=kal\s+(?:remind|wake|set|alarm|at\b|\d))|(?<=\bremind me ))kal\b(?!\s+ho\b)", "tomorrow"),
