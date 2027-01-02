@@ -835,6 +835,8 @@ def next_repeat(repeat: dict, last: datetime, now: datetime) -> datetime:
 
 # What the user wrote in this and the last few messages while the AI is answering; None for the built-in rules.
 user_words: ContextVar[Optional[str]] = ContextVar("user_words", default=None)
+# While the AI answers: why the last reminder was not set. Empty once one is set; None outside an AI answer.
+not_set: ContextVar[Optional[list]] = ContextVar("not_set", default=None)
 # The request a built-in question was about, when the answer goes to the AI ("remind me to call nani" -> "subah saat baje").
 earlier_words: ContextVar[str] = ContextVar("earlier_words", default="")
 
@@ -849,6 +851,12 @@ _HALF_OF_DAY = re.compile(  # "subah", "shaam", "savare", "sanje" ... in the spe
     r"|wake|u[ta]h?a\s?(?:dena|dijiye|do|djo|dejo|jo)|uthadjo|jaga\w*)\b"
     r"|(?<![\d:.])(?:0\d|1[3-9]|2[0-3])(?:[:.][0-5]\d\b|(?:[0-5]\d)?\s*(?:ba?je|hrs|hours)\b)"
     r"|सुबह|सवेरे|तड़के|शाम|रात|दोपहर|સવાર|સાંજ|રાત|બપોર", re.I)
+
+
+# Hindi and Gujarati numbers from ten up: "pandar minit" (15) became 5 minutes. The small ones are everyday words ("do", "be").
+_BIG_NUMBERS = {10: "d[au]s", 11: "gyarah?|agiyar", 12: "barah", 15: "pandh?rah?|pandh?ar", 20: "bees|bis|vees|vis", 25: "pach[ie]+s", 30: "tees|tis|tr[ie]+s",
+                40: "chal[ie]+s", 45: "pa[iy]n?tal[ie]+s|pistal[ie]+s", 50: "pacha+s"}
+_BIG_WAIT = [(n, re.compile(rf"\b(?:{words})\s+(?:(min(?:ute)?s?|minat|minit|mnts?)|h(?:ou)?rs?|g[ha]+nt[aeo]n?|kalaa?k)\b", re.I)) for n, words in _BIG_NUMBERS.items()]
 
 
 def has_hinglish_time(text: str) -> bool:
@@ -876,7 +884,14 @@ def question_if_ai_guessed(schedule: Schedule, when: str) -> Optional[str]:
     # "in 2 hours" is a wait; "in 7 days at 10 am" names an hour, which must be the user's.
     waiting = not when.strip() or (re.match(r"\s*(?:in|after)\s+(?!the\b)", when, re.I) and not re.search(r"\bat\b|\d\s*[ap]\.?m\b|\d:\d", when, re.I))
     if waiting or "seconds" in (schedule.repeat or {}):
-        if _LENGTH_UNIT.search(said):
+        if units := _LENGTH_UNIT.findall(said):
+            for n, pattern in _BIG_WAIT:
+                # With a second unit ("ek ghanta pandar minit") the number alone is not the whole length.
+                if len(units) == 1 and (m := pattern.search(said)):
+                    wanted = n * (60 if m.group(1) else 3600)
+                    got = (schedule.repeat or {}).get("seconds") or (schedule.when - now_local()).total_seconds()
+                    if abs(got - wanted) > 90:
+                        return f'"{m.group()}" means {n} {"minutes" if m.group(1) else "hours"}. Use that in `when`.'
             return None
         return "Put the user's own time words in `when`; don't calculate." if _CLOCK_UNIT.search(said) or _HALF_OF_DAY.search(said) else ASK_WHEN
     # "buy 3 apples" is no reason for 9 o'clock. ("paune 7" is 6:45, so the next hour counts as well.)
@@ -887,6 +902,19 @@ def question_if_ai_guessed(schedule: Schedule, when: str) -> Optional[str]:
     if (schedule.when.date() == now_local().date() and not schedule.repeat) or _HALF_OF_DAY.search(said):
         return None
     return _ask_am_pm(hour, schedule.when.minute)
+
+
+def next_step(problem: str) -> str:
+    """What the AI should do when its reminder was not set: pass a question on, or correct its own time."""
+    return "Call this tool again with the right time." if "`when`" in problem else "Ask the user this now. Don't try another time yourself."
+
+
+def correct_promise(reply: str) -> str:
+    """What to add when the AI says "I'll remind you" although no reminder was set and it asks nothing."""
+    problem = (not_set.get() or [None])[0]
+    if not problem or "?" in reply:
+        return ""
+    return "\n\nNo reminder is set yet. " + (ASK_WHEN if "`when`" in problem else problem)
 
 
 def read_when(text: str) -> Schedule:
@@ -913,7 +941,9 @@ def read_when(text: str) -> Schedule:
         return Schedule(when) if when > now_local() else Schedule(question=f"{describe(when)} has already passed. When should I remind you?")
     parsed, rest = parse_time(text, bare=True)
     if not parsed.question and _ANSWER_WORDS.sub("", rest).strip(" ,.;:!?-"):
-        return Schedule(question=ASK_WHEN)  # part of it wasn't understood
+        parsed = replace(parsed, question=ASK_WHEN)  # part of it wasn't understood
+    if parsed.question == ASK_WHEN and has_hinglish_time(text):
+        return Schedule(question='Write `when` in English words, for example "tomorrow at 6:45 pm".')  # the AI passed the user's Hinglish on
     return resolve(parsed)
 
 

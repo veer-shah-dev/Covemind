@@ -101,7 +101,7 @@ def pretend(name: str, args: dict) -> str:
             reminder_time.now_local() + timedelta(seconds=args.get("trigger_in_seconds") or 0))
         question = schedule.question or reminder_time.question_if_ai_guessed(schedule, when)
         if question:
-            return json.dumps({"success": False, "error": question, "next_step": "Ask the user this now. Don't try another time yourself."})
+            return json.dumps({"success": False, "error": question, "next_step": reminder_time.next_step(question)})
     if name == "list_and_manage_reminders" and args.get("action", "list") == "list":
         return json.dumps({"success": True, "active_reminders": [{"reminder_id": "rem_1", "title": "Alarm", "when_text": "tomorrow at 7:00 AM"}]})
     if name in ("find_files", "list_directory"):

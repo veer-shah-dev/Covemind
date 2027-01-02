@@ -862,13 +862,16 @@ class ReasoningEngine:
             self._acted_on[self._make_session_key(session_id, user_id)] = said[:1200]
         user_words.set(None)
         turn_actions.set(None)
+        reminder_time.not_set.set(None)
 
     def send_message(self, message: str, raw_message: Optional[str] = None, session_id: Optional[str] = None,
                      user_id: Optional[str] = None) -> str:
         user_words.set(self._said(raw_message or message, session_id, user_id))
         turn_actions.set([])
+        reminder_time.not_set.set([])
         try:
-            return self._send_message(message, raw_message=raw_message, session_id=session_id, user_id=user_id)
+            reply = self._send_message(message, raw_message=raw_message, session_id=session_id, user_id=user_id)
+            return reply + reminder_time.correct_promise(reply)
         finally:
             self._end_turn(raw_message or message, session_id, user_id)
 
@@ -876,8 +879,14 @@ class ReasoningEngine:
                        session_id: Optional[str] = None, user_id: Optional[str] = None) -> Iterator[str]:
         user_words.set(self._said(raw_message or message, session_id, user_id))
         turn_actions.set([])
+        reminder_time.not_set.set([])
+        reply = ""
         try:
-            yield from self._stream_message(message, system_prompt, raw_message=raw_message, session_id=session_id, user_id=user_id)
+            for part in self._stream_message(message, system_prompt, raw_message=raw_message, session_id=session_id, user_id=user_id):
+                reply += part
+                yield part
+            if note := reminder_time.correct_promise(reply):
+                yield note
         finally:
             self._end_turn(raw_message or message, session_id, user_id)
 

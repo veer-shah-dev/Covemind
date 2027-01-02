@@ -437,3 +437,19 @@ def test_the_app_counts_back_from_the_event(when, expected):
     schedule = rt.read_when(when)
     assert (f"{schedule.when:%Y-%m-%d %H:%M}" if schedule.when else None) == expected
     assert bool(schedule.question) == (expected is None)
+
+
+@pytest.mark.parametrize("said,when,right", [
+    ("pandar minit nu timer muki do", "in 5 minutes", False), ("pandar minit nu timer muki do", "in 15 minutes", True),
+    ("bees minute baad yaad dilana", "in 2 minutes", False), ("das ghante baad dawai", "in 10 hours", True),
+    ("har tees minute paani yaad dilana", "every 30 minutes", True), ("har tees minute paani yaad dilana", "every 3 minutes", False),
+    ("ek ghanta pandar minit ka timer", "in 75 minutes", True), ("timer laga do 5 minute ka", "in 5 minutes", True),
+])
+def test_the_ai_cannot_mix_up_a_hindi_or_gujarati_number(said, when, right):
+    token = rt.user_words.set(said)
+    try:
+        problem = rt.question_if_ai_guessed(rt.read_when(when), when)
+    finally:
+        rt.user_words.reset(token)
+    assert (problem is None) == right
+    assert right or rt.next_step(problem).startswith("Call this tool again")
