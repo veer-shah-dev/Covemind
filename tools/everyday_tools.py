@@ -443,7 +443,7 @@ def _trigger_reminder_action(reminder_id: str, title: str, message: str, already
 
 def create_reminder_or_timer(title: str, trigger_in_seconds: int = 0, message: str = "", when: str = "") -> Dict[str, Any]:
     """
-    Sets a reminder, alarm or timer, once or repeating. Put the user's time in English words in `when`: "in 10 minutes", "tomorrow at 7:30 am", "day after tomorrow at 9 pm", "every monday at 8 am". Don't calculate; leave trigger_in_seconds at 0. Never guess a missing time or AM/PM.
+    Sets a reminder, alarm or timer, once or repeating. Put the user's time in English words in `when`: "in 10 minutes", "tomorrow at 7:30 am", "day after tomorrow at 9 pm", "every monday at 8 am". Don't calculate; leave trigger_in_seconds at 0. For a time before an event keep the event's day as the user said it: "1 day before day after tomorrow at 9 pm", "30 minutes before tomorrow at 11 am". Never guess a missing time or AM/PM.
     If the time is unclear nothing is set and `error` holds the question to ask the user.
     """
     if when.strip():

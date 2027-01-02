@@ -15,6 +15,7 @@ from datetime import date, datetime, timedelta
 from difflib import get_close_matches
 from typing import Optional
 
+ASK_DAY_ITSELF = "When exactly should I remind you? Please tell me the day and time itself, for example \"on Sunday at 9 pm\"."
 ASK_WHEN = "When should I remind you? For example: \"at 6 pm\", \"tomorrow at 7 am\" or \"every day at 9 am\"."
 ASK_LENGTH = "How long should the timer run? For example: \"10 minutes\"."
 _UNSUPPORTED_REPEAT = ("I can repeat a reminder every day, on chosen weekdays, or every few minutes or hours, "
@@ -321,9 +322,13 @@ def parse_time(text: str, *, timer: bool = False, bare: bool = False) -> tuple[P
     if t.take(rf"\b(?:in\s+|for\s+)?{_NUM}(?:\s*(?:to|or)\s*|(?<=\d)\s*[-–]\s*(?=\d)){_NUM}\s*{_UNIT}"):  # "in 5 to 10 minutes"
         ask(ASK_LENGTH if timer else ASK_WHEN)
 
-    # "10 minutes before ..." depends on something we don't know
-    if t.take(rf"\b{_DUR}\s+(?:before|prior\s+to|ahead\s+of|early)\b"):
-        ask(ASK_WHEN)
+    # "10 minutes before ...", "the night before my flight" count from the event. The event's own time would be too late.
+    m = re.search(rf"\b(?:(?:{_DUR}|(?:one|an?|{_NUM})\s+nights?)\s+(?:before|prior|ahead\s+of|early|earlier)"
+                  rf"|(?:(?<!\bin )the\s+|(?<=\bremind me ))(?:day|night|evening|morning|afternoon|week)\s+(?:before|prior|earlier|after(?!\s+{_TOMORROW}))|day\s+before"
+                  r"|(?:the\s+)?previous\s+(?:day|night|evening|morning|afternoon|week))\b", t.text, re.I)
+    if m:
+        t.take(re.escape(m.group()))
+        ask(ASK_DAY_ITSELF)
 
     # Relative times
     m = (t.take(rf"\b(?:in|after)\s+(?P<dur>{_DUR})(?:'?s?\s+time)?") or t.take(rf"\b(?P<dur>{_DUR})\s+(?:from\s+now|later)\b"))
@@ -632,7 +637,7 @@ def parse_reminder(text: str) -> Optional[Parsed]:
     else:
         before, after = "", re.sub(r"^.*?\b(?:timer|alarm|reminder)\b(?:\s+for\b)?", "", rest, count=1, flags=re.I)
         wake = kind == "alarm"
-    title = _tidy(after) or _tidy(before)
+    title = _tidy(after) or _tidy(re.sub(r"\s(?:is|are)[\s,.]*$", "", before))  # "my flight is on monday at 6, remind me ..."
     fallback = {"timer": "Timer", "alarm": "Alarm"}.get(kind) or ("Wake up" if wake else "Reminder")
     if _TAKEN_BACK.search(clean):
         parsed = replace(parsed, question="Okay, I haven't set anything.", resumable=False)
@@ -898,6 +903,14 @@ def read_when(text: str) -> Schedule:
         if exact <= now_local():
             return Schedule(question=f"{describe(exact)} has already passed. When should I remind you?")
         return Schedule(exact)
+    # Counting back is done here: the AI often kept the event's own day, which is too late.
+    if m := re.match(rf"(?P<back>{_DUR}|(?:the\s+|{_NUM}\s+|one\s+)?(?:day|night|week)s?)\s+before\s+(?:the\s+)?(?=\S)", text, re.I):
+        event = read_when(text[m.end():])
+        if event.question or event.repeat:
+            return Schedule(question=ASK_DAY_ITSELF)
+        back = _duration(re.sub(r"^(?:the\s+)?(?=[a-z]+$)", "1 ", m.group("back"), flags=re.I).replace("night", "day"))
+        when = event.when - back
+        return Schedule(when) if when > now_local() else Schedule(question=f"{describe(when)} has already passed. When should I remind you?")
     parsed, rest = parse_time(text, bare=True)
     if not parsed.question and _ANSWER_WORDS.sub("", rest).strip(" ,.;:!?-"):
         return Schedule(question=ASK_WHEN)  # part of it wasn't understood
