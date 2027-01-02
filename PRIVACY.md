@@ -26,7 +26,8 @@ server of ours involved.
    Covemind can use. Everyday commands that Covemind understands by itself (such as "remind me in
    20 minutes to call Mom") are not sent for an answer, but they are part of the recent conversation
    that goes along with a later message. Adding an AI is optional; without one, nothing is sent to an
-   AI provider. With **Local AI (Ollama)**, the AI runs on your PC. What the providers say they do
+   AI provider. If you add more than one, the others answer when your main AI can't, so they get
+   those messages. With **Local AI (Ollama)**, the AI runs on your PC. What the providers say they do
    with your messages (checked January 2027; their pages have the current rules):
    - **Google Gemini, free plan:** Google may use your messages and the answers to improve its
      products, and people may read some of them. Google says these are first disconnected from your

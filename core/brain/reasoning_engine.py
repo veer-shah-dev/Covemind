@@ -6,10 +6,12 @@ and retry logic with exponential backoff.
 
 import time
 import asyncio
+from datetime import datetime, timedelta
 from typing import Optional, Iterator, Callable, Any, Dict, List
 import os
 
 from core.logger import log, error_log
+from core import reminder_time
 from core.reminder_time import earlier_words, user_words
 from core.brain.task_model import turn_actions
 from core.config import (
@@ -684,6 +686,13 @@ class ReasoningEngine:
             return ("⚠️ Your AI provider rejected the API key. Open Settings → AI providers, press Test, "
                     "and paste a new key if needed.")
         if had_auth_or_quota_error or RATE_LIMIT in kinds:
+            now = datetime.now()
+            back = [b.back_at for b in self._breakers.values() if b.last_failure_kind == RATE_LIMIT and not (b.back_at and b.back_at < now)]
+            if back and all(back) and min(back) - now > timedelta(minutes=2):
+                other = "Groq" if not self.groq_key else "Google Gemini" if not self._client else ""
+                return (f"⚠️ You have used up the AI's limit for now. It works again {reminder_time.describe(min(back) + timedelta(minutes=1))}. "
+                        "Reminders, to-dos, weather, finding files and opening apps still work."
+                        + (f" Tip: add {other} in Setup as a second free AI for times like this." if other else ""))
             return ("⚠️ The AI services are busy or over their free usage limit right now. "
                     "Please try again in a minute (or add a second provider in Settings).")
         has_cloud = bool(self._client or self.groq_key or self.openai_key)

@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, Callable, Optional
 
@@ -65,6 +67,18 @@ def classify_provider_error(error: Any) -> str:
     return OTHER
 
 
+def limit_wait(error: Any) -> Optional[float]:
+    """Seconds until a used-up limit returns, in the provider's own words: "Please retry in 1h4m12.1s"."""
+    text = str(error)
+    m = re.search(r"(?:retry|try again) in (?=\d)(?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)s)?", text, re.I)
+    parts = [float(g.rstrip(".") or 0) for g in m.groups(default="0")] if m else [0, 0, 0]
+    wait = parts[0] * 3600 + parts[1] * 60 + parts[2] or getattr(error, "retry_after", None)
+    if "PerDay" in text and (wait or 0) < 120:
+        # Google sometimes asks for a minute although the day's limit is gone. Midnight in California is 08:00 UTC at the latest.
+        wait = (8 * 3600 - time.time()) % 86400
+    return wait or None
+
+
 class ProviderError(RuntimeError):
     """A provider call failed. ``kind`` is one of the classification constants above."""
 
@@ -101,6 +115,7 @@ class CircuitBreaker:
         self.consecutive_failures = 0
         self.last_failure_kind: Optional[str] = None
         self.last_error: Optional[str] = None
+        self.back_at: Optional[datetime] = None  # when a used-up limit returns, if the provider said so
 
     def allow(self) -> bool:
         return self._clock() >= self._open_until
@@ -118,6 +133,7 @@ class CircuitBreaker:
             self.consecutive_failures = 0
             self.last_failure_kind = None
             self.last_error = None
+            self.back_at = None
 
     def record_failure(self, kind: str = OTHER, error: Any = None) -> None:
         if kind == BAD_REQUEST:
@@ -126,7 +142,9 @@ class CircuitBreaker:
             self.consecutive_failures += 1
             base = self.COOLDOWNS.get(kind, self.COOLDOWNS[OTHER])
             cooldown = min(base * (2 ** (self.consecutive_failures - 1)), self.MAX_COOLDOWN)
-            self._open_until = self._clock() + cooldown
+            wait = limit_wait(error) if kind == RATE_LIMIT else None
+            self.back_at = datetime.now() + timedelta(seconds=wait) if wait else None
+            self._open_until = self._clock() + min(cooldown, wait or cooldown)
             self.last_failure_kind = kind
             self.last_error = str(error)[:300] if error is not None else None
 

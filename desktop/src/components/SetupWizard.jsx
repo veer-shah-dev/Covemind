@@ -119,6 +119,11 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
               Reminders, to-dos, weather, files and opening apps work without AI. Add one to chat and to use Hinglish.
               {anyCloudKey ? ' A key is already saved.' : ' Or press Next and do it later.'}
             </p>
+            {configured.GEMINI_API_KEY && !configured.GROQ_API_KEY && (
+              <p className="text-xs text-cyan-200/90">
+                <b>Tip:</b> add Groq too. It is also free and answers when your Google limit for the day is used up.
+              </p>
+            )}
             <div className="grid grid-cols-4 gap-2">
               {PROVIDERS.map((p) => (
                 <button
@@ -139,7 +144,7 @@ export default function SetupWizard({ isOpen, token, onClose, onFinish, voiceRep
               token={token}
               providerId={providerId}
               configured={providerId !== 'ollama' && configured[PROVIDERS.find((p) => p.id === providerId)?.secret]}
-              makePrimary
+              makePrimary={!anyCloudKey} // a second key is the backup, not the new main AI
               onSaved={refreshSettings}
             />
           </div>
