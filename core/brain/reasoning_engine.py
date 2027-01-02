@@ -6,10 +6,12 @@ and retry logic with exponential backoff.
 
 import time
 import asyncio
+from datetime import datetime, timedelta
 from typing import Optional, Iterator, Callable, Any, Dict, List
 import os
 
 from core.logger import log, error_log
+from core import reminder_time
 from core.reminder_time import earlier_words, user_words
 from core.brain.task_model import turn_actions
 from core.config import (
@@ -684,6 +686,13 @@ class ReasoningEngine:
             return ("⚠️ Your AI provider rejected the API key. Open Settings → AI providers, press Test, "
                     "and paste a new key if needed.")
         if had_auth_or_quota_error or RATE_LIMIT in kinds:
+            now = datetime.now()
+            back = [b.back_at for b in self._breakers.values() if b.last_failure_kind == RATE_LIMIT and not (b.back_at and b.back_at < now)]
+            if back and all(back) and min(back) - now > timedelta(minutes=2):
+                other = "Groq" if not self.groq_key else "Google Gemini" if not self._client else ""
+                return (f"⚠️ You have used up the AI's limit for now. It works again {reminder_time.describe(min(back) + timedelta(minutes=1))}. "
+                        "Reminders, to-dos, weather, finding files and opening apps still work."
+                        + (f" Tip: add {other} in Setup as a second free AI for times like this." if other else ""))
             return ("⚠️ The AI services are busy or over their free usage limit right now. "
                     "Please try again in a minute (or add a second provider in Settings).")
         has_cloud = bool(self._client or self.groq_key or self.openai_key)
@@ -853,13 +862,16 @@ class ReasoningEngine:
             self._acted_on[self._make_session_key(session_id, user_id)] = said[:1200]
         user_words.set(None)
         turn_actions.set(None)
+        reminder_time.not_set.set(None)
 
     def send_message(self, message: str, raw_message: Optional[str] = None, session_id: Optional[str] = None,
                      user_id: Optional[str] = None) -> str:
         user_words.set(self._said(raw_message or message, session_id, user_id))
         turn_actions.set([])
+        reminder_time.not_set.set([])
         try:
-            return self._send_message(message, raw_message=raw_message, session_id=session_id, user_id=user_id)
+            reply = self._send_message(message, raw_message=raw_message, session_id=session_id, user_id=user_id)
+            return reply + reminder_time.correct_promise(reply)
         finally:
             self._end_turn(raw_message or message, session_id, user_id)
 
@@ -867,8 +879,14 @@ class ReasoningEngine:
                        session_id: Optional[str] = None, user_id: Optional[str] = None) -> Iterator[str]:
         user_words.set(self._said(raw_message or message, session_id, user_id))
         turn_actions.set([])
+        reminder_time.not_set.set([])
+        reply = ""
         try:
-            yield from self._stream_message(message, system_prompt, raw_message=raw_message, session_id=session_id, user_id=user_id)
+            for part in self._stream_message(message, system_prompt, raw_message=raw_message, session_id=session_id, user_id=user_id):
+                reply += part
+                yield part
+            if note := reminder_time.correct_promise(reply):
+                yield note
         finally:
             self._end_turn(raw_message or message, session_id, user_id)
 

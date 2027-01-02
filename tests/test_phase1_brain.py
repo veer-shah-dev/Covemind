@@ -5,13 +5,14 @@ path, routing fixes, memory safety and the local owner identity. No network acce
 
 import asyncio
 import json
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import httpx
 import pytest
 
 from core.brain.llm_providers import (
-    CircuitBreaker, OpenAICompatibleClient, ProviderError, classify_provider_error,
+    CircuitBreaker, OpenAICompatibleClient, ProviderError, classify_provider_error, limit_wait,
     RATE_LIMIT, AUTH, SERVICE, BAD_REQUEST,
 )
 
@@ -34,6 +35,33 @@ class FakeClock:
 ])
 def test_classify_provider_error(text, kind):
     assert classify_provider_error(text) == kind
+
+
+# Google's own words, copied on 2 January 2027 from a free key that had used up its day.
+DAY_USED_UP = ("429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan. "
+               "Quota exceeded for metric: generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite\\n"
+               "Please retry in 1h4m12.11954815s.', 'details': [{'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier'}]}}")
+
+
+@pytest.mark.parametrize("text,seconds", [
+    (DAY_USED_UP, 3852.1), ("429 Please retry in 41.5s.", 41.5), ("429 Rate limit reached (TPD). Please try again in 7m12s. Need more", 432),
+    ("429 Please try again in 345ms.", None), ("429 rate limited", None), ("429 please try again in a while", None),
+])
+def test_the_wait_is_read_from_the_provider(text, seconds):
+    assert limit_wait(text) == (pytest.approx(seconds, abs=0.1) if seconds else None)
+
+
+def test_a_used_up_day_is_never_called_a_minute():
+    wait = limit_wait("429 GenerateRequestsPerDayPerProjectPerModel-FreeTier. Please retry in 30s.")
+    back = (datetime.now().astimezone() + timedelta(seconds=wait)).utctimetuple()
+    assert 0 < wait <= 86400 and (back.tm_hour * 60 + back.tm_min) in (479, 480)
+
+
+def test_the_ai_is_tried_again_as_soon_as_its_limit_returns():
+    b = CircuitBreaker("gemini", clock=FakeClock())
+    for _ in range(6):
+        b.record_failure(RATE_LIMIT, "429 Please retry in 20s.")
+    assert b.seconds_until_retry() == pytest.approx(20)
 
 
 def test_breaker_opens_then_recovers_after_cooldown():
@@ -97,6 +125,24 @@ def _engine(**overrides):
     for k, v in overrides.items():
         setattr(engine, k, v)
     return engine
+
+
+def test_a_used_up_limit_says_when_the_ai_works_again():
+    engine = _engine()
+    engine.groq_key = engine.openai_key = engine.ollama_host = None
+    engine._record_provider_failure("gemini", DAY_USED_UP)
+    text = engine._fallback_generate("hi")
+    back = datetime.now() + timedelta(minutes=65)
+    assert f"{back:%I:%M %p}".lstrip("0") in text or f"{back + timedelta(minutes=1):%I:%M %p}".lstrip("0") in text
+    assert "in a minute" not in text and "Reminders" in text and "Groq" in text
+
+
+def test_a_short_limit_still_says_a_minute():
+    engine = _engine()
+    engine.groq_key = engine.openai_key = engine.ollama_host = None
+    engine._record_provider_failure("gemini", DAY_USED_UP)
+    engine._record_provider_failure("groq", "429 Please try again in 20s.")
+    assert "in a minute" in engine._fallback_generate("hi")
 
 
 def test_gemini_failure_is_temporary_not_permanent():

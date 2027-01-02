@@ -443,7 +443,7 @@ def _trigger_reminder_action(reminder_id: str, title: str, message: str, already
 
 def create_reminder_or_timer(title: str, trigger_in_seconds: int = 0, message: str = "", when: str = "") -> Dict[str, Any]:
     """
-    Sets a reminder, alarm or timer, once or repeating. Put the user's time in English words in `when`: "in 10 minutes", "tomorrow at 7:30 am", "day after tomorrow at 9 pm", "every monday at 8 am". Don't calculate; leave trigger_in_seconds at 0. Never guess a missing time or AM/PM.
+    Sets a reminder, alarm or timer, once or repeating. Put the user's time in English words in `when`: "in 10 minutes", "tomorrow at 7:30 am", "day after tomorrow at 9 pm", "every monday at 8 am". Don't calculate; leave trigger_in_seconds at 0. For a time before an event name the event's own day: "1 day before day after tomorrow at 9 pm", "30 minutes before tomorrow at 11 am". Never guess a missing time or AM/PM.
     If the time is unclear nothing is set and `error` holds the question to ask the user.
     """
     if when.strip():
@@ -453,8 +453,11 @@ def create_reminder_or_timer(title: str, trigger_in_seconds: int = 0, message: s
     else:
         schedule = reminder_time.Schedule(question=reminder_time.ASK_WHEN)
     question = schedule.question or reminder_time.question_if_ai_guessed(schedule, when)
+    not_set = reminder_time.not_set.get()
+    if not_set is not None:
+        not_set[:] = [question] if question else []
     if question:
-        return {"success": False, "error": question, "next_step": "Ask the user this now. Don't try another time yourself."}
+        return {"success": False, "error": question, "next_step": reminder_time.next_step(question)}
 
     reminder_time.count_reminder_set()
     reminder_id = f"rem_{uuid.uuid4().hex[:8]}"

@@ -172,6 +172,36 @@ test('first run: finish setup without AI, then set a reminder', async () => {
   await expect(page.getByText(/remind you .*call mom/)).toBeVisible()
 })
 
+test('setup suggests a second AI, and adding it keeps the main one', async () => {
+  // Pretend that a Gemini key is saved and that the new Groq key works; nothing leaves this PC.
+  const changes = []
+  const secrets = { GEMINI_API_KEY: true }
+  await page.route(/\/settings(\/secrets|\/test-provider)?$/, async (route) => {
+    const request = route.request()
+    if (request.method() === 'GET') {
+      const response = await route.fetch()
+      return route.fulfill({ response, json: { ...(await response.json()), secrets_configured: secrets } })
+    }
+    if (request.method() === 'OPTIONS') return route.continue()
+    changes.push(request.postDataJSON())
+    if (request.url().endsWith('/secrets')) secrets.GROQ_API_KEY = true
+    return route.fulfill({ json: { ok: true }, headers: { 'access-control-allow-origin': '*' } })
+  })
+  await page.reload()
+  const wizard = page.getByLabel('Covemind setup')
+  await page.getByRole('button', { name: 'Next' }).click()
+  const tip = wizard.getByText(/add Groq too/)
+  await expect(tip).toBeVisible()
+
+  await wizard.getByRole('button', { name: 'Groq' }).click()
+  await page.getByLabel(/Groq API key/).fill('gsk_made_up_key')
+  await page.getByRole('button', { name: 'Save key' }).click()
+  await expect(wizard.getByText(/Saved securely/)).toBeVisible()
+  await expect(tip).toBeHidden()
+  expect(changes.map((c) => Object.keys(c).sort().join())).toEqual(['api_key,provider', 'name,value'])
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
 test('permission prompt: Allow lets the action run', async () => {
   await skipSetupIfShown()
   await send('E2E-ASK open my app')

@@ -155,6 +155,13 @@ UNDERSTOOD += [
     ("remind me 3 days from today at 5 pm to call", "call", "2027-01-04 17:00", None),
     ("remind me dialy at 9 pm to take tablet", "take tablet", "2027-01-01 21:00", EVERY_DAY),
     ("remind me evry day at 9 pm to take tablet", "take tablet", "2027-01-01 21:00", EVERY_DAY),
+    ("remind me tomorrow evening before dinner at 7 pm to take medicine", "before dinner to take medicine", "2027-01-02 19:00", None),
+    ("remind me daily at night before sleeping at 10 pm to read", "before sleeping to read", "2027-01-01 22:00", EVERY_DAY),
+    ("remind me evrey day at 9 pm to take tablet", "take tablet", "2027-01-01 21:00", EVERY_DAY),
+    ("remind me every single day at 9 pm to take tablet", "take tablet", "2027-01-01 21:00", EVERY_DAY),
+    ("remind me evry sunday 10am to call nani", "call nani", "2027-01-03 10:00", {"days": [6]}),
+    ("remind me evey 2 hours to drink water", "drink water", "2027-01-01 14:47", {"seconds": 7200}),
+    ("remind me to call Evey at 9 pm", "call Evey", "2027-01-01 21:00", None),
     ("remind me every weekday and saturday at 9 am to go", "go", "2027-01-02 09:00", {"days": [0, 1, 2, 3, 4, 5]}),
     ("remind me daily at 6 am not on sunday to run", "run", "2027-01-02 06:00", {"days": [0, 1, 2, 3, 4, 5]}),
     ("remind me today evening 5 to call plumber", "call plumber", "2027-01-01 17:00", None),
@@ -238,7 +245,12 @@ ASKS = [
     ("remind me tomorrow morning to buy milk", "What time in the morning"),
     ("i need to pay the electricity bill on friday, remind me", "What time on Friday 1 January"),
     ("remind me to submit the form by 5pm", "When should I remind you"),
-    ("remind me 10 minutes before the meeting", "When should I remind you"),
+    ("remind me 10 minutes before the meeting", "day and time itself"),
+    ("my flight is on monday at 6 am, remind me the night before at 9", "day and time itself"),
+    ("train is at 8 am tomorrow, remind me an hour earlier", "day and time itself"),
+    ("exam on monday, remind me a day earlier at 6 pm", "day and time itself"),
+    ("remind me to pack the night before my flight on monday at 9 pm", "day and time itself"),
+    ("remind me at 6 pm the day after my exam on monday", "day and time itself"),
     ("remind me at 9am and 9pm to take medicine", "one time per reminder"),
     ("remind me next monday at 5 pm to call", "Monday 4 January or Monday 11 January"),
     ("remind me next week to call", "Which day"),
@@ -412,3 +424,32 @@ def test_long_pasted_text_does_not_freeze_the_app(text):
     rt.parse_reminder(text)
     rt.has_second_job(text)
     assert time.monotonic() - started < 5
+
+
+@pytest.mark.parametrize("when,expected", [
+    ("1 day before monday at 9 pm", "2027-01-03 21:00"), ("one day before day after tomorrow at 9 pm", "2027-01-02 21:00"),
+    ("the night before monday at 10 pm", "2027-01-03 22:00"), ("a week before 20 january at 11 am", "2027-01-13 11:00"),
+    ("30 minutes before tomorrow at 11 am", "2027-01-02 10:30"), ("half an hour before today at 7 pm", "2027-01-01 18:30"),
+    ("1 day before monday", None), ("1 day before today at 9 pm", None), ("3 days before the exam at 9 pm", None),
+])
+def test_the_app_counts_back_from_the_event(when, expected):
+    """The AI passes the event's day on; its own counting put the reminder after the train had left."""
+    schedule = rt.read_when(when)
+    assert (f"{schedule.when:%Y-%m-%d %H:%M}" if schedule.when else None) == expected
+    assert bool(schedule.question) == (expected is None)
+
+
+@pytest.mark.parametrize("said,when,right", [
+    ("pandar minit nu timer muki do", "in 5 minutes", False), ("pandar minit nu timer muki do", "in 15 minutes", True),
+    ("bees minute baad yaad dilana", "in 2 minutes", False), ("das ghante baad dawai", "in 10 hours", True),
+    ("har tees minute paani yaad dilana", "every 30 minutes", True), ("har tees minute paani yaad dilana", "every 3 minutes", False),
+    ("ek ghanta pandar minit ka timer", "in 75 minutes", True), ("timer laga do 5 minute ka", "in 5 minutes", True),
+])
+def test_the_ai_cannot_mix_up_a_hindi_or_gujarati_number(said, when, right):
+    token = rt.user_words.set(said)
+    try:
+        problem = rt.question_if_ai_guessed(rt.read_when(when), when)
+    finally:
+        rt.user_words.reset(token)
+    assert (problem is None) == right
+    assert right or rt.next_step(problem).startswith("Call this tool again")

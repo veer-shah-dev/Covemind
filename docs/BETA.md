@@ -74,5 +74,7 @@ No GitHub account? Reply to the message you got the invite from — that works t
 
 - Not code-signed yet (hence the Windows warning).
 - Windows only.
-- Free AI keys have rate limits; if replies say "busy, try again", wait a minute.
+- Free AI keys have limits. When one is used up, Covemind says when the AI works again. A second free AI (Gemini and Groq)
+  takes over by itself; add it in **Setup**. Several keys from one company don't help: limits count per project, and
+  using more projects or accounts to avoid them is against Google's terms.
 - Voice is optional and still rough.

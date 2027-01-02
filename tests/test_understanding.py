@@ -322,6 +322,34 @@ def test_ai_cannot_set_a_time_nobody_said(monkeypatch, earlier, text, sets):
     assert everyday_tools.create_reminder_or_timer("x", when="tomorrow at 9 am")["success"]
 
 
+@pytest.mark.parametrize("whens,reply,corrected", [
+    (["aaj shaam ko paune 7 baje"], "6:45 PM par yaad dila deta hoon!", True),     # seen from the real AI
+    (["aaj shaam ko paune 7 baje", "today at 6:45 pm"], "6:45 PM par yaad dila deta hoon!", False),  # corrected itself
+    (["aaj shaam ko paune 7 baje"], "Kitne baje?", False), ([], "Hello!", False),
+])
+@pytest.mark.parametrize("stream", [False, True])
+def test_a_promise_without_a_reminder_is_corrected(monkeypatch, whens, reply, corrected, stream):
+    from core.brain.reasoning_engine import ReasoningEngine
+    monkeypatch.setattr(everyday_tools, "_load_reminders", lambda: [])
+    monkeypatch.setattr(everyday_tools, "_save_reminders", lambda r: None)
+    monkeypatch.setattr(everyday_tools, "_schedule", lambda *a: None)
+    monkeypatch.setattr(reminder_time, "now_local", lambda: datetime(2027, 1, 1, 12, 47))
+    results = []
+    engine = ReasoningEngine(api_key="")
+    engine._client = SimpleNamespace()
+
+    def ai(_):
+        results.extend(everyday_tools.create_reminder_or_timer("doodh", when=w) for w in whens)
+        return SimpleNamespace(text=reply)
+
+    engine._session_chats["default:default"] = SimpleNamespace(send_message=ai, send_message_stream=lambda m: [ai(m)])
+    text = "aaj shaam ko paune 7 baje doodh lene jana hai yaad dila dena"
+    out = "".join(engine.stream_message(text, "")) if stream else engine.send_message(text)
+    assert out.startswith(reply) and ("No reminder is set yet" in out) == corrected
+    assert "`when`" not in out
+    assert not results or results[0]["next_step"] == "Call this tool again with the right time."
+
+
 @pytest.mark.parametrize("error,asked_again", [("429 rate_limit_exceeded: tokens per minute", False), ("400 tool_use_failed", True)])
 def test_ai_without_tools_never_pretends_it_acted(monkeypatch, error, asked_again):
     from core.brain.llm_providers import ProviderError
